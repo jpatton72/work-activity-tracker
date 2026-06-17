@@ -1,0 +1,5 @@
+# Windows stack: native desktop window + Outlook COM + local model HTTP calls.
+# (pywin32 is Windows-only; the AI ingest features require Windows + Classic Outlook.)
+pywebview
+pywin32
+requests

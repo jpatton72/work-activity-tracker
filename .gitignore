@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Ingest output (normally written to ~/activity-ingest; ignored here in case
+# the script is run from inside the repo folder)
+activity-ingest/
+proposed-*.csv
+sent-*.json
+
+# pywebview storage profile
+.work-activity-tracker/
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

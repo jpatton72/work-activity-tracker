@@ -1,0 +1,1439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Work Activity Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f5f4f0;
+    --surface: #ffffff;
+    --surface2: #f0ede8;
+    --border: rgba(0,0,0,0.1);
+    --border-med: rgba(0,0,0,0.18);
+    --text: #1a1917;
+    --text2: #6b6760;
+    --text3: #9e9b96;
+    --accent: #2a5caa;
+    --accent-bg: #e8eef8;
+    --danger: #b03a2e;
+    --danger-bg: #fdf0ee;
+    --success: #1d6e40;
+    --radius: 8px;
+    --radius-lg: 12px;
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #141412;
+    --surface: #1e1d1b;
+    --surface2: #272522;
+    --border: rgba(255,255,255,0.08);
+    --border-med: rgba(255,255,255,0.14);
+    --text: #edeae4;
+    --text2: #9e9b94;
+    --text3: #6b6860;
+    --accent: #6b9ee8;
+    --accent-bg: #1a2535;
+    --danger: #e06b5e;
+    --danger-bg: #2a1a18;
+    --success: #4caf78;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'IBM Plex Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  /* Layout */
+  .app-shell {
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 0 16px 48px;
+  }
+
+  .app-header {
+    padding: 28px 0 20px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .app-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--text);
+  }
+
+  .app-subtitle {
+    font-size: 12px;
+    color: var(--text3);
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .header-actions { margin-left: auto; display: flex; gap: 8px; }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 24px;
+    background: var(--surface2);
+    border-radius: var(--radius);
+    padding: 3px;
+    width: fit-content;
+    flex-wrap: wrap;
+  }
+
+  .tab {
+    padding: 7px 18px;
+    font-size: 13px;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 400;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: var(--text2);
+    border-radius: 6px;
+    transition: background 0.15s, color 0.15s;
+    white-space: nowrap;
+  }
+
+  .tab.active {
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  }
+
+  .tab:hover:not(.active) { color: var(--text); }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Form */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 20px 22px;
+    margin-bottom: 16px;
+  }
+
+  .form-row { margin-bottom: 14px; }
+  .form-row:last-child { margin-bottom: 0; }
+
+  label {
+    display: block;
+    font-size: 11px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 500;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    margin-bottom: 6px;
+  }
+
+  select, textarea, input[type="date"], input[type="text"] {
+    width: 100%;
+    font-size: 14px;
+    font-family: 'IBM Plex Sans', sans-serif;
+    padding: 9px 11px;
+    border: 1px solid var(--border-med);
+    border-radius: var(--radius);
+    background: var(--bg);
+    color: var(--text);
+    transition: border-color 0.15s, box-shadow 0.15s;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 11px center;
+    padding-right: 32px;
+  }
+
+  select:focus, textarea:focus, input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+
+  textarea {
+    resize: vertical;
+    min-height: 80px;
+    line-height: 1.55;
+  }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 16px;
+    font-size: 13px;
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-weight: 500;
+    cursor: pointer;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-med);
+    background: var(--surface);
+    color: var(--text);
+    transition: background 0.12s, border-color 0.12s, transform 0.08s;
+    white-space: nowrap;
+  }
+
+  .btn:hover { background: var(--surface2); }
+  .btn:active { transform: scale(0.98); }
+
+  .btn-primary {
+    background: var(--text);
+    color: var(--bg);
+    border-color: var(--text);
+  }
+  .btn-primary:hover { opacity: 0.85; background: var(--text); }
+
+  .btn-sm { padding: 5px 11px; font-size: 12px; }
+
+  .btn-ghost {
+    background: none;
+    border-color: transparent;
+    color: var(--text2);
+    padding: 5px 8px;
+  }
+  .btn-ghost:hover { background: var(--surface2); color: var(--text); border-color: transparent; }
+
+  .btn-danger-ghost {
+    background: none;
+    border-color: transparent;
+    color: var(--danger);
+    padding: 5px 8px;
+  }
+  .btn-danger-ghost:hover { background: var(--danger-bg); border-color: transparent; }
+
+  .btn-row { display: flex; gap: 8px; align-items: center; margin-top: 16px; flex-wrap: wrap; }
+
+  /* Badges */
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-family: 'IBM Plex Mono', monospace;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .src-tag {
+    font-size: 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--text3);
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  /* Entry cards */
+  .day-group { margin-bottom: 28px; }
+
+  .day-heading {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+
+  .entry-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 13px 15px;
+    margin-bottom: 7px;
+    transition: border-color 0.15s;
+  }
+
+  .entry-card:hover { border-color: var(--border-med); }
+
+  .entry-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .entry-notes {
+    font-size: 13px;
+    color: var(--text2);
+    margin-top: 6px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+  }
+
+  .entry-actions {
+    display: flex;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .edit-area {
+    display: none;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .edit-area.open { display: block; }
+
+  /* Filter bar */
+  .filter-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
+
+  .filter-bar select { width: auto; flex-shrink: 0; font-size: 13px; padding: 7px 32px 7px 11px; }
+  .filter-bar input { flex: 1; min-width: 160px; font-size: 13px; padding: 7px 11px; }
+
+  /* Summary */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+
+  .stat-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-size: 26px;
+    font-weight: 300;
+    color: var(--text);
+    line-height: 1.1;
+  }
+
+  .summary-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .summary-table thead th {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--text3);
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+
+  .summary-table thead th:last-child { text-align: right; }
+
+  .summary-table tbody td {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+
+  .summary-table tbody tr:last-child td { border-bottom: none; }
+
+  .bar-cell { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+
+  .bar-track {
+    width: 100px;
+    height: 5px;
+    background: var(--surface2);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    transition: width 0.4s ease;
+  }
+
+  .bar-count {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 500;
+    min-width: 20px;
+    text-align: right;
+  }
+
+  /* Month nav */
+  .month-nav {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .month-nav select { width: auto; font-size: 14px; font-weight: 500; }
+
+  /* Empty state */
+  .empty {
+    text-align: center;
+    padding: 48px 0;
+    color: var(--text3);
+    font-size: 13px;
+  }
+
+  .empty-icon {
+    font-size: 28px;
+    margin-bottom: 10px;
+    opacity: 0.4;
+  }
+
+  /* Toast */
+  #toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    background: var(--text);
+    color: var(--bg);
+    padding: 10px 18px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    font-family: 'IBM Plex Mono', monospace;
+    opacity: 0;
+    transform: translateY(6px);
+    transition: opacity 0.2s, transform 0.2s;
+    pointer-events: none;
+    z-index: 1000;
+    max-width: 300px;
+  }
+
+  #toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Modal */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    background: var(--surface);
+    border: 1px solid var(--border-med);
+    border-radius: var(--radius-lg);
+    padding: 24px;
+    width: 100%;
+    max-width: 420px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+  }
+  .modal-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text);
+    margin-bottom: 16px;
+    letter-spacing: 0.03em;
+  }
+  .type-list { margin-bottom: 16px; }
+  .type-list-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 13px;
+    gap: 8px;
+  }
+  .type-list-item:last-child { border-bottom: none; }
+  .type-list-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .type-built-in { font-size: 10px; font-family: 'IBM Plex Mono', monospace; color: var(--text3); flex-shrink: 0; }
+  .add-type-row { display: flex; gap: 8px; margin-top: 4px; }
+  .add-type-row input { flex: 1; }
+
+  /* Import */
+  .import-intro { font-size: 13px; color: var(--text2); margin-bottom: 16px; line-height: 1.6; }
+  .import-intro code { font-family: 'IBM Plex Mono', monospace; font-size: 12px; background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
+  .file-zone {
+    border: 1px dashed var(--border-med);
+    border-radius: var(--radius-lg);
+    padding: 28px 20px;
+    text-align: center;
+    margin-bottom: 20px;
+  }
+  .file-btn { cursor: pointer; }
+  .file-btn input { display: none; }
+  .file-hint { font-size: 11px; color: var(--text3); margin-top: 12px; font-family: 'IBM Plex Mono', monospace; letter-spacing: 0.04em; }
+
+  .import-summary {
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-family: 'IBM Plex Mono', monospace;
+    color: var(--text2);
+    margin-bottom: 14px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .import-summary b { color: var(--text); font-weight: 500; }
+
+  .import-date-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .import-date-row label { margin: 0; }
+  .import-date-row input { width: auto; }
+  .import-note { font-size: 12px; color: var(--text2); margin-bottom: 14px; font-family: 'IBM Plex Mono', monospace; line-height: 1.5; }
+  .import-note.warn { color: var(--danger); }
+
+  .run-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px 20px; margin-bottom: 16px; }
+  .run-row { display: flex; gap: 10px; align-items: center; margin-top: 4px; flex-wrap: wrap; }
+  .run-row input { width: auto; }
+  .run-status { font-size: 12px; font-family: 'IBM Plex Mono', monospace; color: var(--text2); margin-top: 12px; line-height: 1.5; }
+  .run-status:empty { display: none; }
+  .run-status.warn { color: var(--danger); }
+  .run-status code { background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
+  .run-or { text-align: center; font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 16px; }
+
+  .review-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  .review-row.excluded { opacity: 0.42; }
+  .review-row input[type="checkbox"] {
+    margin-top: 9px;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    cursor: pointer;
+    accent-color: var(--accent);
+  }
+  .review-row select, .review-row input[type="date"], .review-row input[type="text"] {
+    padding: 6px 9px;
+    font-size: 13px;
+  }
+  .review-date { width: 145px; flex-shrink: 0; }
+  .review-type { width: 230px; flex-shrink: 0; }
+  .review-notes { flex: 1; min-width: 180px; }
+
+  .status-badge {
+    font-size: 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    padding: 4px 8px;
+    border-radius: 4px;
+    align-self: center;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .status-new { background: #d1fae5; color: #065f46; }
+  .status-dup { background: var(--surface2); color: var(--text3); }
+  .status-newtype { background: #fef3c7; color: #92400e; }
+  .status-bad { background: #fee2e2; color: #991b1b; }
+  :root[data-theme="dark"] .status-new { background: #064e2e; color: #6ee7b7; }
+  :root[data-theme="dark"] .status-newtype { background: #4a2c05; color: #fcd34d; }
+  :root[data-theme="dark"] .status-bad { background: #4a1515; color: #fca5a5; }
+
+  .icon-btn { padding: 6px 9px; display: inline-flex; align-items: center; justify-content: center; }
+  .icon-btn svg { display: block; }
+
+  /* Responsive */
+  @media (max-width: 520px) {
+    .form-grid { grid-template-columns: 1fr; }
+    .stats-row { grid-template-columns: 1fr 1fr; }
+    .bar-track { width: 60px; }
+    .review-date, .review-type { width: 100%; }
+  }
+</style>
+<script>
+  // Apply saved theme before paint to avoid a flash of the wrong theme.
+  (function () {
+    try {
+      var p = localStorage.getItem('work_activity_tracker_theme_v1') || 'system';
+      var dark = p === 'dark' || (p === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<div class="app-shell">
+  <header class="app-header">
+    <span class="app-title">Activity Tracker</span>
+    <span class="app-subtitle" id="entry-count-label"></span>
+    <div class="header-actions">
+      <button class="btn btn-sm icon-btn" id="theme-btn" onclick="toggleTheme()" title="Toggle dark mode" aria-label="Toggle dark mode"></button>
+      <button class="btn btn-sm" onclick="openManageTypes()">Manage types</button>
+      <button class="btn btn-sm" onclick="exportCSV()">Export CSV</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('log')">Log entry</button>
+    <button class="tab" onclick="switchTab('records')">Records</button>
+    <button class="tab" onclick="switchTab('summary')">Monthly summary</button>
+    <button class="tab" onclick="switchTab('import')">Import</button>
+  </div>
+
+  <!-- LOG ENTRY -->
+  <div id="tab-log" class="panel active">
+    <div class="card">
+      <div class="form-row">
+        <label>Activity type</label>
+        <select id="new-type">
+          <option value="">— select —</option>
+        </select>
+      </div>
+      <div class="form-row">
+        <label>Notes</label>
+        <textarea id="new-notes" placeholder="Describe the activity…"></textarea>
+      </div>
+      <div class="form-row">
+        <label>Date</label>
+        <input type="date" id="new-date">
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="saveEntry()">Save entry</button>
+        <button class="btn" onclick="clearForm()">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RECORDS -->
+  <div id="tab-records" class="panel">
+    <div class="filter-bar">
+      <select id="filter-type" onchange="renderRecords()">
+        <option value="">All types</option>
+      </select>
+      <input type="text" id="filter-search" placeholder="Search notes…" oninput="renderRecords()">
+    </div>
+    <div id="records-list"></div>
+  </div>
+
+  <!-- SUMMARY -->
+  <div id="tab-summary" class="panel">
+    <div class="month-nav">
+      <label style="margin:0">Month</label>
+      <select id="summary-month" onchange="renderSummary()"></select>
+    </div>
+    <div id="summary-content"></div>
+  </div>
+
+  <!-- IMPORT -->
+  <div id="tab-import" class="panel">
+    <p class="import-intro">
+      Pull your sent mail straight from Outlook for a chosen day, or load a CSV (the script's
+      <code>proposed-DATE.csv</code> or a previous export). Either way, every row is shown for
+      review and <b>nothing is saved until you import</b> — rows that already exist are flagged as
+      duplicates and unchecked automatically.
+    </p>
+    <div class="run-panel">
+      <label>Pull sent mail from Outlook</label>
+      <div class="run-row">
+        <input type="date" id="run-date">
+        <button class="btn btn-primary" id="run-btn" onclick="runIngest()">Run ingest</button>
+      </div>
+      <div class="run-status" id="run-status"></div>
+    </div>
+    <div class="run-or">or load a CSV file</div>
+    <div class="file-zone">
+      <label class="btn file-btn">
+        Choose CSV file
+        <input type="file" accept=".csv,text/csv" onchange="handleImportFile(event)">
+      </label>
+      <div class="file-hint">Date, Activity Type, Notes</div>
+    </div>
+    <div id="import-staging"></div>
+  </div>
+</div>
+
+<!-- Manage Types Modal -->
+<div class="modal-backdrop" id="manage-types-modal" onclick="handleModalBackdropClick(event)">
+  <div class="modal">
+    <div class="modal-title">Manage activity types</div>
+    <div class="type-list" id="type-list"></div>
+    <div class="add-type-row">
+      <input type="text" id="new-type-name" placeholder="New activity type name…" onkeydown="if(event.key==='Enter')addCustomType()">
+      <button class="btn btn-primary btn-sm" onclick="addCustomType()">Add</button>
+    </div>
+    <div class="btn-row" style="margin-top:18px;justify-content:flex-end">
+      <button class="btn btn-sm" onclick="closeManageTypes()">Done</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+const STORAGE_KEY = 'work_activity_tracker_v1';
+const TYPES_KEY = 'work_activity_tracker_types_v1';
+
+const DEFAULT_TYPES = [
+  "Vertical Markets minor issues",
+  "Vertical Markets major/complex issues",
+  "Vertical Markets sales assistance",
+  "Recurring Project Calls",
+  "Other Webinars",
+  "Regional issues"
+];
+
+let TYPES = [...DEFAULT_TYPES];
+
+// Badge colors — light/dark pairs
+const BADGE_STYLES = [
+  { bg: '#dbeafe', color: '#1e40af' },
+  { bg: '#fee2e2', color: '#991b1b' },
+  { bg: '#d1fae5', color: '#065f46' },
+  { bg: '#fce7f3', color: '#9d174d' },
+  { bg: '#fef3c7', color: '#92400e' },
+  { bg: '#e0f2fe', color: '#0c4a6e' },
+];
+const BADGE_STYLES_DARK = [
+  { bg: '#1e3a5f', color: '#93c5fd' },
+  { bg: '#4a1515', color: '#fca5a5' },
+  { bg: '#064e2e', color: '#6ee7b7' },
+  { bg: '#4a0d2b', color: '#f9a8d4' },
+  { bg: '#4a2c05', color: '#fcd34d' },
+  { bg: '#082f49', color: '#7dd3fc' },
+];
+
+// --- Theme ---
+const THEME_KEY = 'work_activity_tracker_theme_v1';
+const SUN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+let themePref = 'system';   // 'system' | 'light' | 'dark'
+
+function isDark() {
+  return document.documentElement.getAttribute('data-theme') === 'dark';
+}
+
+function getStoredTheme() {
+  try { return localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { return 'system'; }
+}
+
+function effectiveTheme() {
+  if (themePref === 'light' || themePref === 'dark') return themePref;
+  return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+}
+
+function applyTheme() {
+  const eff = effectiveTheme();
+  document.documentElement.setAttribute('data-theme', eff);
+  const btn = document.getElementById('theme-btn');
+  if (btn) {
+    btn.innerHTML = eff === 'dark' ? SUN_SVG : MOON_SVG;
+    btn.title = eff === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  }
+  // Re-render views whose colors are computed inline from the theme.
+  const active = document.querySelector('.tab.active');
+  if (active) {
+    const label = active.textContent.trim();
+    if (label === 'Monthly summary') renderSummary();
+    if (label === 'Records') renderRecords();
+    if (label === 'Import') renderImportStaging();
+  }
+}
+
+function toggleTheme() {
+  themePref = (effectiveTheme() === 'dark') ? 'light' : 'dark';
+  try { localStorage.setItem(THEME_KEY, themePref); } catch (e) {}
+  applyTheme();
+}
+
+function badgeStyle(idx) {
+  const styles = isDark() ? BADGE_STYLES_DARK : BADGE_STYLES;
+  const n = styles.length;
+  const s = styles[((idx % n) + n) % n];   // safe for idx === -1 (unknown type)
+  return `background:${s.bg};color:${s.color}`;
+}
+
+function typeIndex(type) { return TYPES.indexOf(type); }
+
+// --- Persistence ---
+let entries = [];
+
+function loadTypes() {
+  try {
+    const raw = localStorage.getItem(TYPES_KEY);
+    if (raw) TYPES = JSON.parse(raw);
+  } catch(e) { TYPES = [...DEFAULT_TYPES]; }
+}
+
+function saveTypes() {
+  try { localStorage.setItem(TYPES_KEY, JSON.stringify(TYPES)); } catch(e) {}
+}
+
+function loadEntries() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    entries = raw ? JSON.parse(raw) : [];
+  } catch(e) { entries = []; }
+}
+
+function saveEntries() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch(e) { showToast('Storage error — check browser settings'); }
+}
+
+// --- Utilities ---
+function today() {
+  const d = new Date();
+  return d.toISOString().slice(0, 10);
+}
+
+function formatDateHeading(d) {
+  const [y, m, day] = d.split('-');
+  return new Date(+y, +m - 1, +day).toLocaleDateString('en-US', {
+    weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+  });
+}
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(t._timer);
+  t._timer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function updateHeaderCount() {
+  document.getElementById('entry-count-label').textContent =
+    entries.length > 0 ? `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}` : '';
+}
+
+function refreshAllTypeDropdowns() {
+  const newTypeSel = document.getElementById('new-type');
+  if (newTypeSel) {
+    const v = newTypeSel.value;
+    newTypeSel.innerHTML = `<option value="">— select —</option>` +
+      TYPES.map(t => `<option${t === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  }
+  const filterTypeSel = document.getElementById('filter-type');
+  if (filterTypeSel) {
+    const v = filterTypeSel.value;
+    filterTypeSel.innerHTML = `<option value="">All types</option>` +
+      TYPES.map(t => `<option${t === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  }
+}
+
+// --- Manage Types ---
+function openManageTypes() {
+  renderTypeList();
+  document.getElementById('manage-types-modal').classList.add('open');
+  document.getElementById('new-type-name').focus();
+}
+
+function closeManageTypes() {
+  document.getElementById('manage-types-modal').classList.remove('open');
+  document.getElementById('new-type-name').value = '';
+  refreshAllTypeDropdowns();
+}
+
+function handleModalBackdropClick(e) {
+  if (e.target === document.getElementById('manage-types-modal')) closeManageTypes();
+}
+
+function renderTypeList() {
+  document.getElementById('type-list').innerHTML = TYPES.map((t, i) => {
+    const isDefault = DEFAULT_TYPES.includes(t);
+    return `<div class="type-list-item">
+      <span title="${esc(t)}">${esc(t)}</span>
+      ${isDefault
+        ? `<span class="type-built-in">built-in</span>`
+        : `<button class="btn btn-danger-ghost btn-sm" onclick="removeCustomType(${i})">Remove</button>`}
+    </div>`;
+  }).join('');
+}
+
+function addCustomType() {
+  const input = document.getElementById('new-type-name');
+  const name = input.value.trim();
+  if (!name) { showToast('Enter a type name'); return; }
+  if (TYPES.some(t => t.toLowerCase() === name.toLowerCase())) {
+    showToast('That type already exists'); return;
+  }
+  TYPES.push(name);
+  saveTypes();
+  input.value = '';
+  renderTypeList();
+  showToast('Activity type added');
+}
+
+function removeCustomType(index) {
+  const t = TYPES[index];
+  const inUse = entries.some(e => e.type === t);
+  if (inUse && !confirm(`"${t}" is used in existing entries. Remove it anyway?`)) return;
+  TYPES.splice(index, 1);
+  saveTypes();
+  renderTypeList();
+  showToast('Type removed');
+}
+
+// --- Export CSV ---
+function exportCSV() {
+  if (!entries.length) { showToast('No entries to export'); return; }
+  const headers = ['Date', 'Activity Type', 'Notes'];
+  const rows = [...entries]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.created - b.created)
+    .map(e => [e.date, e.type, e.notes].map(csvCell).join(','));
+  const csv = [headers.join(','), ...rows].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const month = new Date().toISOString().slice(0, 7);
+  a.href = url;
+  a.download = `activity-log-${month}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('CSV downloaded');
+}
+
+function csvCell(val) {
+  const s = String(val ?? '');
+  if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+// --- Import CSV ---
+let stagedRows = [];
+let existingKeys = new Set();
+let importDate = null;          // single shared date (per-day files)
+let importMode = 'single';      // 'single' = one date for all rows, 'multi' = each row keeps its own
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], field = '', inQuotes = false;
+  let i = 0; const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (text[i + 1] === '"') { field += '"'; i += 2; continue; }
+        inQuotes = false; i++; continue;
+      }
+      field += c; i++; continue;
+    }
+    if (c === '"') { inQuotes = true; i++; continue; }
+    if (c === ',') { row.push(field); field = ''; i++; continue; }
+    if (c === '\r') { i++; continue; }
+    if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; i++; continue; }
+    field += c; i++;
+  }
+  if (field.length > 0 || row.length > 0) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+function entryKey(date, type, notes) {
+  return [String(date).trim(), String(type).trim(), String(notes).trim()].join('||');
+}
+
+function isValidDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(s + 'T00:00:00');
+  return !isNaN(d.getTime());
+}
+
+function refreshExistingKeys() {
+  existingKeys = new Set(entries.map(e => entryKey(e.date, e.type, e.notes)));
+}
+
+function effectiveDate(row) {
+  return importMode === 'single' ? importDate : row.date;
+}
+
+function computeStatus(row) {
+  const d = effectiveDate(row);
+  if (importMode === 'multi' && !isValidDate(d)) return 'baddate';
+  if (!TYPES.includes(row.type)) return 'newtype';
+  if (isValidDate(d) && existingKeys.has(entryKey(d, row.type, row.notes))) return 'duplicate';
+  return 'new';
+}
+
+function recomputeStaged() {
+  refreshExistingKeys();
+  stagedRows.forEach(r => { r.status = computeStatus(r); });
+}
+
+function handleImportFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const m = file.name.match(/(\d{4}-\d{2}-\d{2})/);
+  const fileDate = (m && isValidDate(m[1])) ? m[1] : null;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      buildStaged(parseCSV(ev.target.result), fileDate);
+      renderImportStaging();
+      if (!stagedRows.length) showToast('No data rows found in that file');
+    } catch (err) {
+      showToast('Could not read that CSV');
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = '';   // allow re-selecting the same file
+}
+
+function buildStaged(rows, fileDate) {
+  let data = rows.filter(r => r.some(c => (c || '').trim() !== ''));
+  if (data.length && (data[0][0] || '').trim().toLowerCase() === 'date') {
+    data = data.slice(1);   // skip header
+  }
+  stagedRows = data.map(cells => ({
+    date: (cells[0] || '').trim(),
+    type: (cells[1] || '').trim(),
+    notes: (cells[2] || '').trim(),
+    include: true,
+  }));
+
+  // One shared date (the script's per-day files) vs. a multi-date export.
+  const distinct = [...new Set(stagedRows.map(r => r.date).filter(isValidDate))];
+  if (distinct.length <= 1) {
+    importMode = 'single';
+    importDate = fileDate || distinct[0] || today();
+  } else {
+    importMode = 'multi';
+    importDate = null;
+  }
+
+  recomputeStaged();
+  stagedRows.forEach(r => { r.include = (r.status !== 'duplicate' && r.status !== 'baddate'); });
+}
+
+function setImportDate(v) {
+  importDate = v;
+  recomputeStaged();
+  stagedRows.forEach(r => { if (r.status === 'duplicate' || r.status === 'baddate') r.include = false; });
+  renderImportStaging();
+}
+
+function renderImportStaging() {
+  const zone = document.getElementById('import-staging');
+  if (!stagedRows.length) { zone.innerHTML = ''; return; }
+
+  recomputeStaged();
+
+  const counts = { new: 0, duplicate: 0, newtype: 0, baddate: 0 };
+  stagedRows.forEach(r => counts[r.status]++);
+  const selectable = stagedRows.filter(r => r.include).length;
+
+  const typeOptions = (sel) =>
+    TYPES.map(t => `<option${t === sel ? ' selected' : ''}>${esc(t)}</option>`).join('') +
+    (TYPES.includes(sel) ? '' : `<option selected>${esc(sel)}</option>`);
+
+  const badges = {
+    new: '<span class="status-badge status-new">New</span>',
+    duplicate: '<span class="status-badge status-dup">Duplicate</span>',
+    newtype: '<span class="status-badge status-newtype">New type</span>',
+    baddate: '<span class="status-badge status-bad">Bad date</span>',
+  };
+
+  // One date control for single-date files; a note for multi-date files.
+  let dateHeader;
+  if (importMode === 'single') {
+    dateHeader = `
+      <div class="import-date-row">
+        <label>Date for these records</label>
+        <input type="date" value="${esc(importDate || '')}" onchange="setImportDate(this.value)">
+      </div>
+      ${isValidDate(importDate) ? '' : '<div class="import-note warn">Choose a date to import these records.</div>'}`;
+  } else {
+    const distinct = [...new Set(stagedRows.map(r => r.date).filter(isValidDate))];
+    dateHeader = `<div class="import-note">This file spans ${distinct.length} dates — each record keeps its own date from the file.</div>`;
+  }
+
+  const rowsHTML = stagedRows.map((r, i) => `
+    <div class="review-row ${r.include ? '' : 'excluded'}">
+      <input type="checkbox" ${r.include ? 'checked' : ''} onchange="toggleStagedInclude(${i})">
+      <select class="review-type" onchange="updateStagedRow(${i},'type',this.value)">${typeOptions(r.type)}</select>
+      <input type="text" class="review-notes" value="${esc(r.notes)}" placeholder="(no notes)" onchange="updateStagedRow(${i},'notes',this.value)">
+      ${badges[r.status]}
+    </div>`).join('');
+
+  const canImport = importMode !== 'single' || isValidDate(importDate);
+  const importBtn = canImport
+    ? `<button class="btn btn-primary" onclick="commitImport()">Import ${selectable} selected</button>`
+    : `<button class="btn btn-primary" disabled style="opacity:0.5;cursor:not-allowed">Choose a date first</button>`;
+
+  zone.innerHTML = `
+    ${dateHeader}
+    <div class="import-summary">
+      <span><b>${stagedRows.length}</b> rows</span>
+      <span><b>${counts.new + counts.newtype}</b> new</span>
+      <span><b>${counts.duplicate}</b> duplicate</span>
+      ${counts.newtype ? `<span><b>${counts.newtype}</b> new type</span>` : ''}
+      ${counts.baddate ? `<span><b>${counts.baddate}</b> bad date</span>` : ''}
+    </div>
+    ${rowsHTML}
+    <div class="btn-row">
+      ${importBtn}
+      <button class="btn" onclick="clearImport()">Clear</button>
+    </div>`;
+}
+
+function updateStagedRow(i, field, value) {
+  stagedRows[i][field] = value;
+  recomputeStaged();
+  if (stagedRows[i].status === 'duplicate' || stagedRows[i].status === 'baddate') {
+    stagedRows[i].include = false;
+  }
+  renderImportStaging();
+}
+
+function toggleStagedInclude(i) {
+  stagedRows[i].include = !stagedRows[i].include;
+  renderImportStaging();
+}
+
+function commitImport() {
+  if (importMode === 'single' && !isValidDate(importDate)) { showToast('Choose a date for the import'); return; }
+  const included = stagedRows.filter(r => r.include && r.status !== 'baddate');
+  if (!included.length) { showToast('Nothing selected to import'); return; }
+
+  // Add any new activity types first
+  const newTypes = [...new Set(included.map(r => r.type).filter(t => t && !TYPES.includes(t)))];
+  if (newTypes.length) {
+    TYPES.push(...newTypes);
+    saveTypes();
+    refreshAllTypeDropdowns();
+  }
+
+  let ts = Date.now();
+  included.forEach(r => {
+    const d = importMode === 'single' ? importDate : r.date;
+    entries.push({ id: uid(), type: r.type, notes: r.notes, date: d, created: ts++, source: 'import' });
+  });
+  entries.sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  saveEntries();
+  updateHeaderCount();
+
+  const n = included.length;
+  clearImport();
+  showToast(`Imported ${n} record${n === 1 ? '' : 's'}`);
+  switchTab('records');
+}
+
+function clearImport() {
+  stagedRows = [];
+  importDate = null;
+  importMode = 'single';
+  document.getElementById('import-staging').innerHTML = '';
+}
+
+// Run the ingest (pywebview bridge if present, else local server) and load results.
+async function runIngest() {
+  const date = document.getElementById('run-date').value || today();
+  const btn = document.getElementById('run-btn');
+  const status = document.getElementById('run-status');
+
+  const usePy = !!(window.pywebview && window.pywebview.api && window.pywebview.api.run_ingest);
+  if (!usePy && location.protocol === 'file:') {
+    status.className = 'run-status warn';
+    status.innerHTML = 'Open this in the desktop app (<code>python tracker_app.py</code>) to run the ingest. Loaded as a plain file, only CSV import is available.';
+    return;
+  }
+
+  btn.disabled = true;
+  const prevLabel = btn.textContent;
+  btn.textContent = 'Running…';
+  status.className = 'run-status';
+  status.textContent = 'Reading Outlook and classifying — this can take a moment…';
+
+  try {
+    let data;
+    if (usePy) {
+      data = await window.pywebview.api.run_ingest({ date, types: TYPES });
+    } else {
+      const resp = await fetch('/api/ingest', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, types: TYPES }),
+      });
+      data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+    }
+    if (data.error) throw new Error(data.error);
+
+    loadServerRecords(date, data.records || []);
+    const ec = data.emailCount || 0;
+    const rc = (data.records || []).length;
+    status.className = 'run-status';
+    status.textContent = `Pulled ${ec} email${ec === 1 ? '' : 's'} → ${rc} proposed record${rc === 1 ? '' : 's'}. Review below.`;
+  } catch (e) {
+    status.className = 'run-status warn';
+    status.textContent = 'Ingest failed: ' + e.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = prevLabel;
+  }
+}
+
+function loadServerRecords(date, records) {
+  stagedRows = records.map(r => ({ date, type: r.type || '', notes: r.notes || '', include: true }));
+  importMode = 'single';
+  importDate = date;
+  recomputeStaged();
+  stagedRows.forEach(r => { r.include = (r.status !== 'duplicate' && r.status !== 'baddate'); });
+  renderImportStaging();
+}
+
+// --- Tab switching ---
+function switchTab(name) {
+  ['log', 'records', 'summary', 'import'].forEach((n, i) => {
+    document.querySelectorAll('.tab')[i].classList.toggle('active', n === name);
+    document.getElementById('tab-' + n).classList.toggle('active', n === name);
+  });
+  if (name === 'records') renderRecords();
+  if (name === 'summary') { populateMonthSelect(); renderSummary(); }
+  if (name === 'import') renderImportStaging();
+}
+
+// --- Log entry ---
+function saveEntry() {
+  const type = document.getElementById('new-type').value;
+  const notes = document.getElementById('new-notes').value.trim();
+  const date = document.getElementById('new-date').value || today();
+  if (!type) { showToast('Please select an activity type'); return; }
+  entries.push({ id: uid(), type, notes, date, created: Date.now(), source: 'manual' });
+  entries.sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  saveEntries();
+  updateHeaderCount();
+  document.getElementById('new-notes').value = '';
+  document.getElementById('new-type').value = '';
+  document.getElementById('new-date').value = today();
+  showToast('Entry saved');
+}
+
+function clearForm() {
+  document.getElementById('new-type').value = '';
+  document.getElementById('new-notes').value = '';
+  document.getElementById('new-date').value = today();
+}
+
+// --- Records ---
+function renderRecords() {
+  const fType = document.getElementById('filter-type').value;
+  const fSearch = document.getElementById('filter-search').value.toLowerCase();
+
+  let filtered = entries.filter(e => {
+    if (fType && e.type !== fType) return false;
+    if (fSearch && !e.notes.toLowerCase().includes(fSearch) && !e.type.toLowerCase().includes(fSearch)) return false;
+    return true;
+  });
+
+  const container = document.getElementById('records-list');
+  if (!filtered.length) {
+    container.innerHTML = `<div class="empty"><div class="empty-icon">○</div>${entries.length === 0 ? 'No entries yet. Log your first activity.' : 'No entries match this filter.'}</div>`;
+    return;
+  }
+
+  const groups = {};
+  filtered.forEach(e => { (groups[e.date] = groups[e.date] || []).push(e); });
+  const dates = Object.keys(groups).sort((a, b) => b.localeCompare(a));
+
+  container.innerHTML = dates.map(d => `
+    <div class="day-group">
+      <div class="day-heading">${formatDateHeading(d)}</div>
+      ${groups[d].map(e => entryCardHTML(e)).join('')}
+    </div>
+  `).join('');
+}
+
+function entryCardHTML(e) {
+  const ti = typeIndex(e.type);
+  const bs = badgeStyle(ti);
+  const typeOpts = TYPES.map(t =>
+    `<option${t === e.type ? ' selected' : ''}>${esc(t)}</option>`
+  ).join('') + (TYPES.includes(e.type) ? '' : `<option selected>${esc(e.type)}</option>`);
+
+  return `
+  <div class="entry-card" id="card-${e.id}">
+    <div class="entry-top">
+      <div style="flex:1;min-width:0">
+        <span class="badge" style="${bs}">${esc(e.type)}</span>${e.source === 'import' ? '<span class="src-tag">imported</span>' : ''}
+        <div class="entry-notes">${e.notes ? esc(e.notes) : '<span style="opacity:0.4;font-style:italic">No notes</span>'}</div>
+      </div>
+      <div class="entry-actions">
+        <button class="btn btn-ghost btn-sm" onclick="toggleEdit('${e.id}')">Edit</button>
+        <button class="btn btn-danger-ghost btn-sm" onclick="deleteEntry('${e.id}')">Delete</button>
+      </div>
+    </div>
+    <div class="edit-area" id="edit-${e.id}">
+      <div class="form-row">
+        <label>Activity type</label>
+        <select id="etype-${e.id}">${typeOpts}</select>
+      </div>
+      <div class="form-row">
+        <label>Notes</label>
+        <textarea id="enotes-${e.id}">${esc(e.notes)}</textarea>
+      </div>
+      <div class="form-row">
+        <label>Date</label>
+        <input type="date" id="edate-${e.id}" value="${e.date}">
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-primary btn-sm" onclick="updateEntry('${e.id}')">Save changes</button>
+        <button class="btn btn-sm" onclick="toggleEdit('${e.id}')">Cancel</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function toggleEdit(id) {
+  document.getElementById('edit-' + id).classList.toggle('open');
+}
+
+function updateEntry(id) {
+  const idx = entries.findIndex(e => e.id === id);
+  if (idx < 0) return;
+  entries[idx].type = document.getElementById('etype-' + id).value;
+  entries[idx].notes = document.getElementById('enotes-' + id).value;
+  entries[idx].date = document.getElementById('edate-' + id).value;
+  entries.sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+  saveEntries();
+  renderRecords();
+  showToast('Entry updated');
+}
+
+function deleteEntry(id) {
+  if (!confirm('Delete this entry?')) return;
+  entries = entries.filter(e => e.id !== id);
+  saveEntries();
+  updateHeaderCount();
+  renderRecords();
+  showToast('Entry deleted');
+}
+
+// --- Summary ---
+function populateMonthSelect() {
+  const sel = document.getElementById('summary-month');
+  const prev = sel.value;
+  const months = new Set(entries.map(e => e.date.slice(0, 7)));
+  const cur = today().slice(0, 7);
+  if (!months.has(cur)) months.add(cur);
+  const sorted = [...months].sort((a, b) => b.localeCompare(a));
+  sel.innerHTML = sorted.map(m => {
+    const [y, mo] = m.split('-');
+    const label = new Date(+y, +mo - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    return `<option value="${m}"${m === prev ? ' selected' : ''}>${label}</option>`;
+  }).join('');
+}
+
+function renderSummary() {
+  const month = document.getElementById('summary-month').value;
+  if (!month) return;
+
+  const inMonth = entries.filter(e => e.date.slice(0, 7) === month);
+  const counts = Object.fromEntries(TYPES.map(t => [t, 0]));
+  inMonth.forEach(e => { if (counts[e.type] !== undefined) counts[e.type]++; });
+
+  const total = inMonth.length;
+  const typesUsed = Object.values(counts).filter(c => c > 0).length;
+  const maxCount = Math.max(...Object.values(counts), 1);
+
+  const dark = isDark();
+  const barColors = dark
+    ? ['#6b9ee8', '#e06b5e', '#4caf78', '#f9a8d4', '#fcd34d', '#7dd3fc']
+    : ['#2a5caa', '#b03a2e', '#1d6e40', '#9d174d', '#92400e', '#0c4a6e'];
+
+  document.getElementById('summary-content').innerHTML = `
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-label">Total entries</div><div class="stat-value">${total}</div></div>
+      <div class="stat-card"><div class="stat-label">Types used</div><div class="stat-value">${typesUsed}</div></div>
+      <div class="stat-card"><div class="stat-label">Most active</div><div class="stat-value" style="font-size:14px;font-weight:500;line-height:1.4">${total > 0 ? TYPES[Object.values(counts).indexOf(Math.max(...Object.values(counts)))].split(' ').slice(0,2).join(' ') : '—'}</div></div>
+    </div>
+    ${total === 0 ? '<div class="empty"><div class="empty-icon">○</div>No entries for this month yet.</div>' : `
+    <div class="card" style="padding:16px 20px">
+      <table class="summary-table">
+        <thead><tr><th>Activity type</th><th>Count</th></tr></thead>
+        <tbody>
+          ${TYPES.map((t, i) => {
+            const c = counts[t];
+            const pct = Math.round((c / maxCount) * 100);
+            const bs = (dark ? BADGE_STYLES_DARK : BADGE_STYLES)[i % 6];
+            return `<tr>
+              <td><span class="badge" style="background:${bs.bg};color:${bs.color}">${esc(t)}</span></td>
+              <td>
+                <div class="bar-cell">
+                  <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${barColors[i % barColors.length]}"></div></div>
+                  <span class="bar-count">${c}</span>
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`}
+  `;
+}
+
+// --- Init ---
+document.getElementById('new-date').value = today();
+document.getElementById('run-date').value = today();
+themePref = getStoredTheme();
+applyTheme();
+loadTypes();
+loadEntries();
+updateHeaderCount();
+refreshAllTypeDropdowns();
+
+// Follow the OS theme only while in "system" mode (default until the toggle is used).
+if (window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (themePref === 'system') applyTheme();
+  });
+}
+</script>
+</body>
+</html>
