@@ -528,6 +528,14 @@
   .run-status.warn { color: var(--danger); }
   .run-status code { background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
   .run-or { text-align: center; font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; margin: 0 0 16px; }
+  .btn-rec { background: var(--danger); color: #fff; border-color: var(--danger); }
+  .btn-rec:hover { background: var(--danger); opacity: 0.9; }
+
+  .rp-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .rp-wrap textarea { min-height: 60px; }
+  .rp-row { display: flex; gap: 10px; align-items: center; margin-bottom: 7px; }
+  .rp-row label { width: 74px; margin: 0; text-align: right; flex-shrink: 0; }
+  .rp-row input { flex: 1; padding: 6px 9px; font-size: 13px; }
 
   .review-row {
     display: flex;
@@ -654,6 +662,15 @@
       <select id="summary-month" onchange="renderSummary()"></select>
     </div>
     <div id="summary-content"></div>
+    <div class="card" style="margin-top:18px">
+      <label>Weekly report (DMP format)</label>
+      <div class="run-row">
+        <input type="date" id="report-date">
+        <button class="btn btn-primary" id="report-btn" onclick="openReportPreview()">Generate report</button>
+      </div>
+      <div class="run-status" id="report-status"></div>
+      <div id="report-preview"></div>
+    </div>
   </div>
 
   <!-- IMPORT -->
@@ -669,8 +686,11 @@
       <div class="run-row">
         <input type="date" id="run-date">
         <button class="btn btn-primary" id="run-btn" onclick="runIngest()">Run ingest</button>
+        <button class="btn" id="memo-btn" onclick="toggleMemo()">Record voice memo</button>
       </div>
       <div class="run-status" id="run-status"></div>
+      <div class="run-status" id="memo-status"></div>
+      <div class="run-status" id="setup-status"></div>
     </div>
     <div class="run-or">or load a CSV file</div>
     <div class="file-zone">
@@ -1205,11 +1225,17 @@ async function runIngest() {
     }
     if (data.error) throw new Error(data.error);
 
-    loadServerRecords(date, data.records || []);
     const ec = data.emailCount || 0;
     const rc = (data.records || []).length;
+    loadServerRecords(date, data.records || []);
     status.className = 'run-status';
-    status.textContent = `Pulled ${ec} email${ec === 1 ? '' : 's'} → ${rc} proposed record${rc === 1 ? '' : 's'}. Review below.`;
+    if (ec === 0) {
+      status.textContent = `No sent emails found for ${date}.`;
+    } else if (rc === 0) {
+      status.textContent = `Pulled ${ec} email${ec === 1 ? '' : 's'} — none matched an activity type.`;
+    } else {
+      status.textContent = `Pulled ${ec} email${ec === 1 ? '' : 's'} → ${rc} proposed record${rc === 1 ? '' : 's'}. Review below.`;
+    }
   } catch (e) {
     status.className = 'run-status warn';
     status.textContent = 'Ingest failed: ' + e.message;
@@ -1226,6 +1252,215 @@ function loadServerRecords(date, records) {
   recomputeStaged();
   stagedRows.forEach(r => { r.include = (r.status !== 'duplicate' && r.status !== 'baddate'); });
   renderImportStaging();
+}
+
+// --- Voice memo ---
+let memoState = 'idle';
+let memoTimer = null;
+let memoStart = 0;
+
+async function toggleMemo() {
+  const btn = document.getElementById('memo-btn');
+  const status = document.getElementById('memo-status');
+  const usePy = !!(window.pywebview && window.pywebview.api && window.pywebview.api.start_memo);
+  if (!usePy) {
+    status.className = 'run-status warn';
+    status.textContent = 'Voice memos need the desktop app (python tracker_app.py).';
+    return;
+  }
+
+  if (memoState === 'idle') {
+    const res = await window.pywebview.api.start_memo({});
+    if (res && res.error) {
+      status.className = 'run-status warn';
+      status.textContent = res.error;
+      return;
+    }
+    memoState = 'recording';
+    memoStart = Date.now();
+    btn.classList.add('btn-rec');
+    btn.textContent = 'Stop & process (0s)';
+    status.className = 'run-status';
+    status.textContent = 'Recording — describe the activity, then click again.';
+    memoTimer = setInterval(() => {
+      const s = Math.floor((Date.now() - memoStart) / 1000);
+      btn.textContent = `Stop & process (${s}s)`;
+    }, 500);
+
+  } else if (memoState === 'recording') {
+    memoState = 'processing';
+    clearInterval(memoTimer);
+    btn.disabled = true;
+    btn.textContent = 'Processing…';
+    status.className = 'run-status';
+    status.textContent = 'Transcribing and classifying — the first memo also downloads the speech model…';
+    try {
+      const date = document.getElementById('run-date').value || today();
+      const data = await window.pywebview.api.stop_memo({ date, types: TYPES });
+      if (data.error) throw new Error(data.error + (data.transcript ? ` (heard: "${data.transcript}")` : ''));
+      const t = (data.transcript || '').trim();
+      const recs = data.records || [];
+      const short = `"${t.slice(0, 140)}${t.length > 140 ? '…' : ''}"`;
+      if (recs.length > 0) {
+        loadServerRecords(date, recs);
+        status.textContent = `Heard ${data.seconds}s → ${recs.length} proposed record${recs.length === 1 ? '' : 's'}: ${short} — review below.`;
+      } else if (t.length >= 12 && TYPES.length) {
+        // Model matched nothing — keep the dictation anyway, staged for manual typing.
+        loadServerRecords(date, [{ type: TYPES[0], notes: t }]);
+        status.textContent = `Heard ${data.seconds}s: ${short} — the model didn't match it to an activity, so it's staged with a default type. Fix the type below, or Clear it.`;
+      } else {
+        status.textContent = `Heard ${data.seconds}s: ${short} — no activity to log there.`;
+      }
+    } catch (e) {
+      status.className = 'run-status warn';
+      status.textContent = 'Memo failed: ' + e.message;
+    } finally {
+      memoState = 'idle';
+      btn.disabled = false;
+      btn.classList.remove('btn-rec');
+      btn.textContent = 'Record voice memo';
+    }
+  }
+}
+
+// --- Weekly report ---
+function isoLocal(d) {
+  const p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+}
+
+function mondayOf(iso) {
+  const d = new Date(iso + 'T00:00:00');
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));   // back to Monday
+  return isoLocal(d);
+}
+
+let reportCtx = null;
+
+async function openReportPreview() {
+  const status = document.getElementById('report-status');
+  const btn = document.getElementById('report-btn');
+  const usePy = !!(window.pywebview && window.pywebview.api &&
+                   window.pywebview.api.preview_report && window.pywebview.api.generate_report);
+  if (!usePy) {
+    status.className = 'run-status warn';
+    status.textContent = 'Report generation needs the desktop app (python tracker_app.py).';
+    return;
+  }
+
+  const anyDay = document.getElementById('report-date').value || today();
+  const start = mondayOf(anyDay);
+  const endD = new Date(start + 'T00:00:00');
+  endD.setDate(endD.getDate() + 6);
+  const end = isoLocal(endD);
+  const weekEntries = entries
+    .filter(e => e.date >= start && e.date <= end)
+    .map(e => ({ date: e.date, type: e.type, notes: e.notes }));
+
+  let name = '';
+  try { name = localStorage.getItem('work_activity_tracker_report_name') || ''; } catch (e) {}
+  if (!name) {
+    name = prompt('Name to show on the report header:') || '';
+    if (name) { try { localStorage.setItem('work_activity_tracker_report_name', name); } catch (e) {} }
+  }
+
+  status.className = 'run-status';
+  status.textContent = `Preparing suggestions for the week of ${start} (${weekEntries.length} record${weekEntries.length === 1 ? '' : 's'})…`;
+  btn.disabled = true;
+  try {
+    const data = await window.pywebview.api.preview_report({ week_start: start, entries: weekEntries });
+    if (data.error) throw new Error(data.error);
+    reportCtx = { start, name, weekEntries };
+    renderReportPreview(data);
+    status.textContent = data.note || 'Review and edit the suggestions, then create the report.';
+  } catch (e) {
+    status.className = 'run-status warn';
+    status.textContent = 'Preview failed: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function renderReportPreview(data) {
+  const zone = document.getElementById('report-preview');
+  const daysHTML = (data.days || []).map((d, i) => `
+    <div class="rp-row">
+      <label>${esc(d.label || '')}</label>
+      <input type="text" id="rp-day-${i}" value="${esc(d.event || '')}" placeholder="(nothing logged)">
+    </div>`).join('');
+  zone.innerHTML = `
+    <div class="rp-wrap">
+      <div class="form-row">
+        <label>Highlights (summary sentence)</label>
+        <textarea id="rp-high">${esc(data.highlights || '')}</textarea>
+      </div>
+      <label>This week — main event per day</label>
+      ${daysHTML}
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="createReport()">Create report</button>
+        <button class="btn" onclick="cancelReportPreview()">Cancel</button>
+      </div>
+    </div>`;
+}
+
+async function createReport() {
+  if (!reportCtx) return;
+  const status = document.getElementById('report-status');
+  const highlights = (document.getElementById('rp-high') || {}).value || '';
+  const dayEvents = [];
+  for (let i = 0; i < 5; i++) {
+    const el = document.getElementById('rp-day-' + i);
+    dayEvents.push(el ? el.value : '');
+  }
+  status.className = 'run-status';
+  status.textContent = 'Creating report…';
+  try {
+    const data = await window.pywebview.api.generate_report({
+      week_start: reportCtx.start,
+      employee: reportCtx.name,
+      entries: reportCtx.weekEntries,
+      highlights: highlights,
+      day_events: dayEvents,
+    });
+    if (data.error) throw new Error(data.error);
+    status.textContent = 'Report saved and opened: ' + data.path;
+    cancelReportPreview();
+  } catch (e) {
+    status.className = 'run-status warn';
+    status.textContent = 'Report failed: ' + e.message;
+  }
+}
+
+function cancelReportPreview() {
+  reportCtx = null;
+  document.getElementById('report-preview').innerHTML = '';
+}
+
+// --- Ollama setup status (supervisor in the desktop app) ---
+async function pollSetupStatus() {
+  const el = document.getElementById('setup-status');
+  if (!el || !(window.pywebview && window.pywebview.api && window.pywebview.api.get_status)) {
+    pollSetupStatus._n = (pollSetupStatus._n || 0) + 1;
+    if (pollSetupStatus._n > 15 && !window.pywebview) return;   // not the desktop app
+    setTimeout(pollSetupStatus, 2000);
+    return;
+  }
+  try {
+    const s = await window.pywebview.api.get_status();
+    if (s.stage === 'ready') {
+      el.className = 'run-status';
+      el.textContent = 'Ollama: ready';
+      return;
+    }
+    if (s.stage === 'error') {
+      el.className = 'run-status warn';
+      el.textContent = s.detail;
+      return;
+    }
+    el.className = 'run-status';
+    el.textContent = 'Ollama: ' + (s.detail || s.stage) + (s.progress != null ? ` (${s.progress}%)` : '');
+  } catch (e) { /* bridge not ready yet */ }
+  setTimeout(pollSetupStatus, 2000);
 }
 
 // --- Tab switching ---
@@ -1421,12 +1656,14 @@ function renderSummary() {
 // --- Init ---
 document.getElementById('new-date').value = today();
 document.getElementById('run-date').value = today();
+document.getElementById('report-date').value = today();
 themePref = getStoredTheme();
 applyTheme();
 loadTypes();
 loadEntries();
 updateHeaderCount();
 refreshAllTypeDropdowns();
+setTimeout(pollSetupStatus, 1200);
 
 // Follow the OS theme only while in "system" mode (default until the toggle is used).
 if (window.matchMedia) {

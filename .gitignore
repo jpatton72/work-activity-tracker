@@ -6,11 +6,18 @@ __pycache__/
 venv/
 env/
 
-# Ingest output (normally written to ~/activity-ingest; ignored here in case
-# the script is run from inside the repo folder)
+# PyInstaller build output
+build/
+dist/
+*.zip
+
+# Runtime output (normally written to the home folder; ignored here in case
+# the scripts are run from inside the repo)
 activity-ingest/
+activity-reports/
 proposed-*.csv
 sent-*.json
+Weekly_Report_*.xlsx
 
 # pywebview storage profile
 .work-activity-tracker/
