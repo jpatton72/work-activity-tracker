@@ -28,3 +28,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Generated status reports and templates (keep DMP documents out of this public repo)
+FSEStatusReport_*.xlsx

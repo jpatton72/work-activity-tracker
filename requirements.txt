@@ -3,8 +3,9 @@ pywebview
 pywin32
 requests
 
-# Weekly report generation
+# Status report (.xlsx). Pillow lets openpyxl keep the template's logo image.
 openpyxl
+pillow
 
 # Voice memos (recording + local transcription)
 sounddevice

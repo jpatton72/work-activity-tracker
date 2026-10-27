@@ -146,7 +146,7 @@
     margin-bottom: 6px;
   }
 
-  select, textarea, input[type="date"], input[type="text"] {
+  select, textarea, input[type="date"], input[type="text"], input[type="number"] {
     width: 100%;
     font-size: 14px;
     font-family: 'IBM Plex Sans', sans-serif;
@@ -531,11 +531,6 @@
   .btn-rec { background: var(--danger); color: #fff; border-color: var(--danger); }
   .btn-rec:hover { background: var(--danger); opacity: 0.9; }
 
-  .rp-wrap { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-  .rp-wrap textarea { min-height: 60px; }
-  .rp-row { display: flex; gap: 10px; align-items: center; margin-bottom: 7px; }
-  .rp-row label { width: 74px; margin: 0; text-align: right; flex-shrink: 0; }
-  .rp-row input { flex: 1; padding: 6px 9px; font-size: 13px; }
 
   .review-row {
     display: flex;
@@ -582,7 +577,203 @@
   .icon-btn { padding: 6px 9px; display: inline-flex; align-items: center; justify-content: center; }
   .icon-btn svg { display: block; }
 
+  /* ---------------- Interaction dashboard ---------------- */
+  /* Category colors = the report's Types, in a fixed order validated as a
+     stacked set (adjacent CVD dE >= 8.4, normal-vision dE >= 19.3 in both
+     themes). Light-mode aqua/yellow/pink sit under 3:1 on white, so every
+     count is also available as text (tooltip, table view, drill-down). */
+  :root {
+    --cat-demo: #2a78d6;
+    --cat-design_review: #eb6834;
+    --cat-discovery: #1baf7a;
+    --cat-dealer_training: #eda100;
+    --cat-poc: #e87ba4;
+    --cat-internal: #008300;
+    --cat-other: #6250d6;
+    --cat-task: #e34948;
+  }
+  :root[data-theme="dark"] {
+    --cat-demo: #3987e5;
+    --cat-design_review: #d95926;
+    --cat-discovery: #199e70;
+    --cat-dealer_training: #c98500;
+    --cat-poc: #d55181;
+    --cat-internal: #008300;
+    --cat-other: #9085e9;
+    --cat-task: #e66767;
+  }
+
+  .dash-controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .seg { display: inline-flex; background: var(--surface2); border-radius: var(--radius); padding: 3px; gap: 2px; }
+  .seg button {
+    padding: 5px 14px; font: 500 12px 'IBM Plex Sans', sans-serif; color: var(--text2);
+    background: none; border: none; border-radius: 6px; cursor: pointer;
+  }
+  .seg button.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+  .range-nav { display: flex; align-items: center; gap: 2px; }
+  .range-label { font-family: 'IBM Plex Mono', monospace; font-size: 12px; color: var(--text); min-width: 150px; text-align: center; }
+  .range-sub { display: block; font-size: 10px; color: var(--text3); letter-spacing: 0.05em; text-transform: uppercase; }
+  .range-nav .btn { font-size: 16px; line-height: 1; padding: 4px 9px; }
+  .range-nav .btn:disabled { opacity: 0.3; cursor: default; }
+  .dash-actions { margin-left: auto; display: flex; gap: 8px; }
+  .btn:disabled { opacity: 0.55; cursor: progress; }
+  #dash-status { margin: 0 0 14px; }
+
+  .stats-4 { grid-template-columns: repeat(4, 1fr); }
+  .stat-value { font-variant-numeric: normal; }
+
+  .dash-card { padding: 16px 18px 12px; transition: opacity 0.2s; }
+  .dash-card.loading { opacity: 0.5; }
+  .dash-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text2); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .seg.small button { padding: 3px 10px; font-size: 11px; }
+
+  .dsec { margin-bottom: 16px; }
+  .dsec:last-child { margin-bottom: 4px; }
+  .dsec-title {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+    font: 500 10px 'IBM Plex Mono', monospace; color: var(--text3);
+    text-transform: uppercase; letter-spacing: 0.07em;
+    padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px;
+  }
+  .dsec-title .btn { text-transform: none; letter-spacing: 0; font-family: 'IBM Plex Sans', sans-serif; }
+  .drow {
+    display: grid; grid-template-columns: minmax(110px, 190px) 1fr; align-items: center; gap: 12px;
+    width: 100%; padding: 4px 6px; margin: 0 -6px; border: none; background: none;
+    border-radius: 6px; cursor: pointer; text-align: left; color: var(--text); font: inherit;
+    box-sizing: content-box;
+  }
+  .drow:hover { background: var(--surface2); }
+  .drow:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent); }
+  .drow:hover .dbar { filter: brightness(1.08); }
+  .dlabel { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dtrack { display: flex; align-items: center; min-width: 0; height: 24px; }
+  .dbar { display: flex; gap: 2px; height: 16px; flex-shrink: 0; }
+  .dseg { height: 100%; flex-basis: 0; min-width: 2px; }
+  .dseg:last-child { border-radius: 0 4px 4px 0; }
+  .dval { font: 500 12px 'IBM Plex Mono', monospace; color: var(--text2); margin-left: 8px; font-variant-numeric: tabular-nums; }
+  .dempty { font-size: 12px; color: var(--text3); padding: 6px 0; }
+  .dash-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .dash-foot .hint { font-size: 11px; color: var(--text3); font-family: 'IBM Plex Mono', monospace; }
+
+  .dtable { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .dtable th {
+    font: 500 10px 'IBM Plex Mono', monospace; color: var(--text3); text-transform: uppercase;
+    letter-spacing: 0.06em; text-align: right; padding: 6px 4px; border-bottom: 1px solid var(--border);
+  }
+  .dtable th:first-child, .dtable td:first-child { text-align: left; }
+  .dtable th:not(:first-child) { width: 8%; }
+  .dtable td { padding: 7px 4px; border-bottom: 1px solid var(--border); text-align: right; font-variant-numeric: tabular-nums; }
+  .dtable tbody tr.clickable { cursor: pointer; }
+  .dtable tbody tr.clickable:hover td { background: var(--surface2); }
+  .dtable tr.dt-sec td { font: 500 10px 'IBM Plex Mono', monospace; color: var(--text3); text-transform: uppercase; letter-spacing: 0.07em; padding-top: 14px; }
+  .dtable td.total { font-weight: 500; }
+
+  .dtip {
+    position: fixed; z-index: 500; pointer-events: none; opacity: 0; transition: opacity 0.12s;
+    background: var(--surface); border: 1px solid var(--border-med); border-radius: var(--radius);
+    box-shadow: 0 6px 24px rgba(0,0,0,0.16); padding: 10px 12px; font-size: 12px; min-width: 200px; max-width: 280px;
+  }
+  .dtip.show { opacity: 1; }
+  .dtip-title { font-weight: 500; margin-bottom: 7px; color: var(--text); }
+  .dtip-row { display: grid; grid-template-columns: 12px auto 1fr; gap: 8px; align-items: center; padding: 1px 0; }
+  .dtip-key { width: 12px; height: 3px; border-radius: 2px; }
+  .dtip-val { font: 500 13px 'IBM Plex Mono', monospace; color: var(--text); text-align: right; min-width: 18px; }
+  .dtip-lab { color: var(--text2); }
+  .dtip-row.zero { opacity: 0.45; }
+  .dtip-total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; display: flex; justify-content: space-between; color: var(--text2); }
+  .dtip-total b { font: 500 13px 'IBM Plex Mono', monospace; color: var(--text); }
+  .dtip-hint { margin-top: 6px; font-size: 10px; color: var(--text3); font-family: 'IBM Plex Mono', monospace; }
+
+  /* Status report tab */
+  #rep-status { margin: 0 0 14px; }
+  .rep-sec { padding: 14px 18px 12px; }
+  .rep-sec-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    font: 500 11px 'IBM Plex Mono', monospace; color: var(--text2); text-transform: uppercase;
+    letter-spacing: 0.06em; padding-bottom: 8px; border-bottom: 1px solid var(--border);
+  }
+  .rep-sec-head .hint { text-transform: none; letter-spacing: 0; color: var(--text3); font-size: 11px; }
+  .rep-row { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--border); }
+  .rep-row.off .rep-fields { opacity: 0.45; }
+  .rep-row > input[type="checkbox"] { margin-top: 8px; width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+  .rep-fields { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .rep-line { display: grid; gap: 6px; }
+  .rep-line.recap { grid-template-columns: 136px 1fr 150px 150px; }
+  .rep-line.plan { grid-template-columns: 136px 1fr 150px 76px; }
+  .rep-line.two { grid-template-columns: 1fr 1fr; }
+  .rep-line.risk { grid-template-columns: 136px 1fr 150px 130px; }
+  .rep-fields input, .rep-fields select { padding: 6px 8px; font-size: 13px; }
+  .rep-fields select { padding-right: 26px; background-position: right 8px center; }
+  .rep-empty { font-size: 12px; color: var(--text3); padding: 10px 0 2px; }
+  .rep-numbers { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
+  .rep-num { background: var(--surface2); border-radius: var(--radius); padding: 8px 10px; }
+  .rep-num span { display: block; font: 500 10px 'IBM Plex Mono', monospace; color: var(--text3); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 2px; }
+  .rep-num b { font-weight: 400; font-size: 20px; }
+  .rep-num input { padding: 2px 6px; font-size: 16px; }
+  .rep-path { display: flex; gap: 8px; align-items: center; }
+  .rep-path span { flex: 1; min-width: 0; font: 12px 'IBM Plex Mono', monospace; color: var(--text2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--bg);
+    border: 1px solid var(--border-med); border-radius: var(--radius); padding: 7px 10px; }
+  .rep-path span.missing { color: var(--danger); }
+
+  /* Drill-down + settings modals */
+  .modal-wide { max-width: 760px; max-height: 88vh; overflow-y: auto; padding: 22px 24px; }
+  .dd-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 4px; }
+  .dd-head .modal-title { font-size: 15px; margin-bottom: 2px; }
+  .dd-sub { font-size: 12px; color: var(--text3); font-family: 'IBM Plex Mono', monospace; }
+  .dd-tools { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
+  .dd-counts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 16px 0 6px; }
+  .dd-count { background: var(--surface2); border-radius: var(--radius); padding: 8px 10px; }
+  .dd-count label { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; text-transform: none; letter-spacing: 0; font-size: 11px; }
+  .dd-count label i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .dd-count input { padding: 4px 8px; font: 500 15px 'IBM Plex Mono', monospace; width: 100%; }
+  .dd-note { font-size: 11px; color: var(--text3); font-family: 'IBM Plex Mono', monospace; margin-bottom: 14px; }
+  .dd-section { font: 500 10px 'IBM Plex Mono', monospace; color: var(--text3); text-transform: uppercase; letter-spacing: 0.07em; padding: 10px 0 6px; border-bottom: 1px solid var(--border); }
+  .dd-item { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .dd-item.is-hidden { opacity: 0.6; }
+  .dd-top { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 11px; font-family: 'IBM Plex Mono', monospace; color: var(--text3); }
+  .dd-top .dd-date { color: var(--text2); font-weight: 500; }
+  .dd-tag { padding: 0 6px; border-radius: 4px; background: var(--surface2); }
+  .dd-tag.edited { background: var(--accent-bg); color: var(--accent); }
+  .dd-item input.dd-summary { border-color: transparent; background: transparent; padding: 4px 6px; margin: 2px 0 0 -6px; font-size: 13px; width: calc(100% + 6px); }
+  .dd-item input.dd-summary:hover { border-color: var(--border); }
+  .dd-item input.dd-summary:focus { border-color: var(--accent); background: var(--bg); }
+  .dd-meta { font-size: 12px; color: var(--text3); line-height: 1.45; }
+  .dd-meta b { font-weight: 500; color: var(--text2); }
+  .dd-ctrl { display: flex; flex-direction: column; gap: 6px; width: 290px; }
+  .dd-line { display: flex; gap: 6px; align-items: center; }
+  .dd-line select { flex: 1; min-width: 0; }
+  .dd-line input[type="number"] { width: 64px; flex-shrink: 0; }
+  .dd-ctrl select, .dd-ctrl input { padding: 5px 8px; font-size: 12px; }
+  .dd-ctrl select { padding-right: 26px; background-position: right 8px center; }
+  .dd-actions { display: flex; gap: 2px; flex-shrink: 0; }
+  .dd-catdot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .dd-add { display: grid; grid-template-columns: 140px 170px 70px 1fr auto; gap: 8px; align-items: end; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .dd-add input, .dd-add select { padding: 6px 9px; font-size: 13px; }
+  .dd-add label { margin-bottom: 4px; }
+  .dd-hidden-toggle { margin-top: 10px; }
+
+  .set-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .set-person { display: grid; grid-template-columns: 170px 1fr auto; gap: 8px; margin-bottom: 6px; }
+  .set-person input { padding: 6px 9px; font-size: 13px; }
+  .set-hint { font-size: 11px; color: var(--text3); margin-top: 4px; line-height: 1.45; }
+  .check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text); }
+  .check-row input { width: 16px; height: 16px; accent-color: var(--accent); }
+
   /* Responsive */
+  @media (max-width: 620px) {
+    .rep-line.recap, .rep-line.plan, .rep-line.risk { grid-template-columns: 1fr 1fr; }
+    .rep-numbers { grid-template-columns: 1fr 1fr; }
+    .stats-4 { grid-template-columns: 1fr 1fr; }
+    .drow { grid-template-columns: 110px 1fr; }
+    .dd-item { grid-template-columns: 1fr; }
+    .dd-ctrl { width: 100%; }
+    .dd-add, .set-grid, .set-person { grid-template-columns: 1fr; }
+    .dash-actions { margin-left: 0; }
+  }
   @media (max-width: 520px) {
     .form-grid { grid-template-columns: 1fr; }
     .stats-row { grid-template-columns: 1fr 1fr; }
@@ -614,14 +805,56 @@
   </header>
 
   <div class="tabs">
-    <button class="tab active" onclick="switchTab('log')">Log entry</button>
-    <button class="tab" onclick="switchTab('records')">Records</button>
-    <button class="tab" onclick="switchTab('summary')">Monthly summary</button>
-    <button class="tab" onclick="switchTab('import')">Import</button>
+    <button class="tab active" data-tab="dashboard" onclick="switchTab('dashboard')">Dashboard</button>
+    <button class="tab" data-tab="report" onclick="switchTab('report')">Status report</button>
+    <button class="tab" data-tab="log" onclick="switchTab('log')">Log entry</button>
+    <button class="tab" data-tab="records" onclick="switchTab('records')">Records</button>
+    <button class="tab" data-tab="summary" onclick="switchTab('summary')">Monthly summary</button>
+    <button class="tab" data-tab="import" onclick="switchTab('import')">Import</button>
+  </div>
+
+  <!-- DASHBOARD -->
+  <div id="tab-dashboard" class="panel active">
+    <div class="dash-controls">
+      <div class="seg" role="group" aria-label="Period">
+        <button id="dash-p-week" onclick="setDashPeriod('week')">Week</button>
+        <button id="dash-p-month" onclick="setDashPeriod('month')">Month</button>
+      </div>
+      <div class="range-nav">
+        <button class="btn btn-ghost btn-sm" id="dash-prev" onclick="shiftDash(1)" aria-label="Previous period" title="Previous period">&lsaquo;</button>
+        <span class="range-label" id="dash-range"></span>
+        <button class="btn btn-ghost btn-sm" id="dash-next" onclick="shiftDash(-1)" aria-label="Next period" title="Next period">&rsaquo;</button>
+      </div>
+      <div class="dash-actions">
+        <button class="btn btn-sm" onclick="openDashSettings()">Settings</button>
+        <button class="btn btn-primary btn-sm" id="dash-refresh" onclick="dashScan(false)">Refresh from Outlook</button>
+      </div>
+    </div>
+    <div class="run-status" id="dash-status"></div>
+    <div id="dash-body"></div>
+  </div>
+
+  <!-- STATUS REPORT -->
+  <div id="tab-report" class="panel">
+    <div class="dash-controls">
+      <div class="range-nav">
+        <button class="btn btn-ghost btn-sm" id="rep-prev" onclick="shiftRepWeek(-1)" aria-label="Previous week" title="Previous week">&lsaquo;</button>
+        <span class="range-label" id="rep-week"></span>
+        <button class="btn btn-ghost btn-sm" id="rep-next" onclick="shiftRepWeek(1)" aria-label="Next week" title="Next week">&rsaquo;</button>
+      </div>
+      <div class="dash-actions">
+        <button class="btn btn-sm" onclick="rep.showSettings = !rep.showSettings; renderRep()">Report settings</button>
+        <button class="btn btn-sm" id="rep-draft-btn" onclick="repDraft()">Draft with AI</button>
+        <button class="btn btn-primary btn-sm" id="rep-create-btn" onclick="repCreate()">Create report</button>
+      </div>
+    </div>
+    <div class="run-status" id="rep-status"></div>
+    <div id="rep-settings"></div>
+    <div id="rep-body"></div>
   </div>
 
   <!-- LOG ENTRY -->
-  <div id="tab-log" class="panel active">
+  <div id="tab-log" class="panel">
     <div class="card">
       <div class="form-row">
         <label>Activity type</label>
@@ -662,15 +895,6 @@
       <select id="summary-month" onchange="renderSummary()"></select>
     </div>
     <div id="summary-content"></div>
-    <div class="card" style="margin-top:18px">
-      <label>Weekly report (DMP format)</label>
-      <div class="run-row">
-        <input type="date" id="report-date">
-        <button class="btn btn-primary" id="report-btn" onclick="openReportPreview()">Generate report</button>
-      </div>
-      <div class="run-status" id="report-status"></div>
-      <div id="report-preview"></div>
-    </div>
   </div>
 
   <!-- IMPORT -->
@@ -718,6 +942,22 @@
     </div>
   </div>
 </div>
+
+<!-- Dashboard drill-down -->
+<div class="modal-backdrop" id="dash-modal" onclick="if (event.target === this) closeDrill()">
+  <div class="modal modal-wide" role="dialog" aria-modal="true" id="dash-modal-box">
+    <div id="dash-modal-body"></div>
+  </div>
+</div>
+
+<!-- Dashboard settings -->
+<div class="modal-backdrop" id="dash-settings-modal" onclick="if (event.target === this) closeDashSettings()">
+  <div class="modal modal-wide" role="dialog" aria-modal="true">
+    <div id="dash-settings-body"></div>
+  </div>
+</div>
+
+<div class="dtip" id="dash-tip" role="tooltip"></div>
 
 <div id="toast"></div>
 
@@ -784,10 +1024,10 @@ function applyTheme() {
   // Re-render views whose colors are computed inline from the theme.
   const active = document.querySelector('.tab.active');
   if (active) {
-    const label = active.textContent.trim();
-    if (label === 'Monthly summary') renderSummary();
-    if (label === 'Records') renderRecords();
-    if (label === 'Import') renderImportStaging();
+    const tab = active.dataset.tab;
+    if (tab === 'summary') renderSummary();
+    if (tab === 'records') renderRecords();
+    if (tab === 'import') renderImportStaging();
   }
 }
 
@@ -835,8 +1075,8 @@ function saveEntries() {
 
 // --- Utilities ---
 function today() {
-  const d = new Date();
-  return d.toISOString().slice(0, 10);
+  // Local date. (toISOString() is UTC, which rolls to tomorrow after ~8pm Eastern.)
+  return isoLocal(new Date());
 }
 
 function formatDateHeading(d) {
@@ -1323,7 +1563,7 @@ async function toggleMemo() {
   }
 }
 
-// --- Weekly report ---
+// --- Date helpers ---
 function isoLocal(d) {
   const p = n => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
@@ -1335,105 +1575,10 @@ function mondayOf(iso) {
   return isoLocal(d);
 }
 
-let reportCtx = null;
-
-async function openReportPreview() {
-  const status = document.getElementById('report-status');
-  const btn = document.getElementById('report-btn');
-  const usePy = !!(window.pywebview && window.pywebview.api &&
-                   window.pywebview.api.preview_report && window.pywebview.api.generate_report);
-  if (!usePy) {
-    status.className = 'run-status warn';
-    status.textContent = 'Report generation needs the desktop app (python tracker_app.py).';
-    return;
-  }
-
-  const anyDay = document.getElementById('report-date').value || today();
-  const start = mondayOf(anyDay);
-  const endD = new Date(start + 'T00:00:00');
-  endD.setDate(endD.getDate() + 6);
-  const end = isoLocal(endD);
-  const weekEntries = entries
-    .filter(e => e.date >= start && e.date <= end)
-    .map(e => ({ date: e.date, type: e.type, notes: e.notes }));
-
-  let name = '';
-  try { name = localStorage.getItem('work_activity_tracker_report_name') || ''; } catch (e) {}
-  if (!name) {
-    name = prompt('Name to show on the report header:') || '';
-    if (name) { try { localStorage.setItem('work_activity_tracker_report_name', name); } catch (e) {} }
-  }
-
-  status.className = 'run-status';
-  status.textContent = `Preparing suggestions for the week of ${start} (${weekEntries.length} record${weekEntries.length === 1 ? '' : 's'})…`;
-  btn.disabled = true;
-  try {
-    const data = await window.pywebview.api.preview_report({ week_start: start, entries: weekEntries });
-    if (data.error) throw new Error(data.error);
-    reportCtx = { start, name, weekEntries };
-    renderReportPreview(data);
-    status.textContent = data.note || 'Review and edit the suggestions, then create the report.';
-  } catch (e) {
-    status.className = 'run-status warn';
-    status.textContent = 'Preview failed: ' + e.message;
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-function renderReportPreview(data) {
-  const zone = document.getElementById('report-preview');
-  const daysHTML = (data.days || []).map((d, i) => `
-    <div class="rp-row">
-      <label>${esc(d.label || '')}</label>
-      <input type="text" id="rp-day-${i}" value="${esc(d.event || '')}" placeholder="(nothing logged)">
-    </div>`).join('');
-  zone.innerHTML = `
-    <div class="rp-wrap">
-      <div class="form-row">
-        <label>Highlights (summary sentence)</label>
-        <textarea id="rp-high">${esc(data.highlights || '')}</textarea>
-      </div>
-      <label>This week — main event per day</label>
-      ${daysHTML}
-      <div class="btn-row">
-        <button class="btn btn-primary" onclick="createReport()">Create report</button>
-        <button class="btn" onclick="cancelReportPreview()">Cancel</button>
-      </div>
-    </div>`;
-}
-
-async function createReport() {
-  if (!reportCtx) return;
-  const status = document.getElementById('report-status');
-  const highlights = (document.getElementById('rp-high') || {}).value || '';
-  const dayEvents = [];
-  for (let i = 0; i < 5; i++) {
-    const el = document.getElementById('rp-day-' + i);
-    dayEvents.push(el ? el.value : '');
-  }
-  status.className = 'run-status';
-  status.textContent = 'Creating report…';
-  try {
-    const data = await window.pywebview.api.generate_report({
-      week_start: reportCtx.start,
-      employee: reportCtx.name,
-      entries: reportCtx.weekEntries,
-      highlights: highlights,
-      day_events: dayEvents,
-    });
-    if (data.error) throw new Error(data.error);
-    status.textContent = 'Report saved and opened: ' + data.path;
-    cancelReportPreview();
-  } catch (e) {
-    status.className = 'run-status warn';
-    status.textContent = 'Report failed: ' + e.message;
-  }
-}
-
-function cancelReportPreview() {
-  reportCtx = null;
-  document.getElementById('report-preview').innerHTML = '';
+function addDays(iso, n) {
+  const d = new Date(iso + 'T00:00:00');
+  d.setDate(d.getDate() + n);
+  return isoLocal(d);
 }
 
 // --- Ollama setup status (supervisor in the desktop app) ---
@@ -1465,10 +1610,14 @@ async function pollSetupStatus() {
 
 // --- Tab switching ---
 function switchTab(name) {
-  ['log', 'records', 'summary', 'import'].forEach((n, i) => {
-    document.querySelectorAll('.tab')[i].classList.toggle('active', n === name);
+  document.querySelectorAll('.tab').forEach(t => {
+    const n = t.dataset.tab;
+    t.classList.toggle('active', n === name);
     document.getElementById('tab-' + n).classList.toggle('active', n === name);
   });
+  hideDashTip();
+  if (name === 'dashboard') dashLoad();
+  if (name === 'report') repLoad();
   if (name === 'records') renderRecords();
   if (name === 'summary') { populateMonthSelect(); renderSummary(); }
   if (name === 'import') renderImportStaging();
@@ -1653,10 +1802,1330 @@ function renderSummary() {
   `;
 }
 
+// =====================================================================
+// Interaction dashboard
+//
+// Python (dashboard.py) scans Outlook and returns *auto* interactions, each
+// with entity keys saying which bars it counts toward:
+//   cust:<company key>   -> a customer bar (bars group keys by company name,
+//                           so renaming two domains to one name merges them)
+//   int:<tracked name>   -> that person's bar
+//   int:_other           -> "Other – Internal"
+//   task:other           -> "Other Tasks"
+// The page layers the user's overrides (category/summary/qty/hidden/entities)
+// and manual items on top, then aggregates bars. Every edit is saved through
+// the bridge immediately, so it survives rescans and restarts.
+// =====================================================================
+const DASH_PERIOD_KEY = 'work_activity_tracker_dash_period_v1';
+// Same Types as the FSE Weekly Status Report (see dashboard.py CATEGORIES).
+const INTERACTION_CATS = ['demo', 'design_review', 'discovery', 'dealer_training', 'poc', 'internal', 'other'];
+const CAT_ORDER = [...INTERACTION_CATS, 'task'];
+const CAT_LABEL = {
+  demo: 'Demo', design_review: 'Design Review', discovery: 'Discovery',
+  dealer_training: 'Dealer Training', poc: 'POC', internal: 'Internal', other: 'Other',
+  task: 'Task',
+};
+const OTHER_INTERNAL = 'int:_other';
+const OTHER_TASKS = 'task:other';
+const UNASSIGNED = 'u:unassigned';
+const CUSTOMERS_SHOWN = 12;
+
+const dash = {
+  period: 'week',         // 'week' (Mon–Sun) | 'month' (calendar month)
+  offset: 0,              // windows back from today
+  data: null,             // last dash_get_data payload
+  model: null,            // bars computed from data
+  scanned: new Set(),     // windows refreshed this session
+  polling: false,
+  view: 'chart',          // 'chart' | 'table'
+  showAllCustomers: false,
+  openBar: null,          // bar key open in the drill-down
+  showHidden: false,
+};
+
+function dashApi() {
+  const a = window.pywebview && window.pywebview.api;
+  return a && a.dash_get_data ? a : null;
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Calendar periods: Monday–Sunday weeks (Monday = the report's "Week of")
+// and whole calendar months. offset 0 = the period containing today.
+function dashWindow() {
+  const t = new Date();
+  t.setHours(0, 0, 0, 0);
+  let start, end;
+  if (dash.period === 'week') {
+    start = new Date(t);
+    start.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7 * dash.offset);
+    end = new Date(start);
+    end.setDate(start.getDate() + 6);
+  } else {
+    start = new Date(t.getFullYear(), t.getMonth() - dash.offset, 1);
+    end = new Date(t.getFullYear(), t.getMonth() - dash.offset + 1, 0);   // day 0 = last of prior month
+  }
+  return { start: isoLocal(start), end: isoLocal(end) };
+}
+
+// Latest date in the window that isn't in the future (default for new items).
+function dashLastDay(w) {
+  const td = today();
+  return w.end < td ? w.end : td;
+}
+
+function fmtDay(iso, opts) {
+  return new Date(iso + 'T00:00:00').toLocaleDateString('en-US', opts);
+}
+
+function setDashPeriod(p) {
+  if (dash.period === p) return;
+  dash.period = p;
+  dash.offset = 0;
+  dash.showAllCustomers = false;
+  try { localStorage.setItem(DASH_PERIOD_KEY, p); } catch (e) {}
+  dashLoad();
+}
+
+function shiftDash(n) {
+  dash.offset = Math.max(0, dash.offset + n);
+  dashLoad();
+}
+
+function renderDashControls() {
+  const w = dashWindow();
+  document.getElementById('dash-p-week').classList.toggle('on', dash.period === 'week');
+  document.getElementById('dash-p-month').classList.toggle('on', dash.period === 'month');
+  const unit = dash.period === 'week' ? 'week' : 'month';
+  const sub = dash.offset === 0 ? `This ${unit}` : dash.offset === 1 ? `Last ${unit}`
+                                : `${dash.offset} ${unit}s ago`;
+  const main = dash.period === 'week'
+    ? `${fmtDay(w.start, { month: 'short', day: 'numeric' })} – ${fmtDay(w.end, { month: 'short', day: 'numeric', year: 'numeric' })}`
+    : fmtDay(w.start, { month: 'long', year: 'numeric' });
+  document.getElementById('dash-range').innerHTML = `${esc(main)}<span class="range-sub">${sub}</span>`;
+  document.getElementById('dash-next').disabled = dash.offset === 0;
+}
+
+function setDashStatus(text, warn) {
+  const el = document.getElementById('dash-status');
+  el.className = 'run-status' + (warn ? ' warn' : '');
+  el.textContent = text || '';
+}
+
+function setDashBusy(busy) {
+  const btn = document.getElementById('dash-refresh');
+  btn.disabled = busy;
+  btn.textContent = busy ? 'Refreshing…' : 'Refresh from Outlook';
+  const card = document.querySelector('.dash-card');
+  if (card) card.classList.toggle('loading', busy);
+}
+
+// ---- Loading & scanning ----------------------------------------------
+async function dashReload() {
+  const api = dashApi();
+  if (!api) return;
+  const w = dashWindow();
+  try {
+    const data = await api.dash_get_data({ start: w.start, end: w.end });
+    if (data.error) throw new Error(data.error);
+    const now = dashWindow();
+    if (now.start !== w.start || now.end !== w.end) return;   // user moved on
+    dash.data = data;
+    renderDashboard();
+    if (!dash.polling) setDashStatus(dashStatusLine());
+  } catch (e) {
+    setDashStatus('Could not load the dashboard: ' + e.message, true);
+  }
+}
+
+async function dashLoad() {
+  renderDashControls();
+  const api = dashApi();
+  if (!api) { renderDashboard(); return; }
+  const w = dashWindow();
+  if (dash.data && (dash.data.start !== w.start || dash.data.end !== w.end)) {
+    const card = document.querySelector('.dash-card');
+    if (card) card.classList.add('loading');            // keep the frame while loading
+  }
+  await dashReload();
+  if (!dash.scanned.has(w.start + '|' + w.end)) dashScan(false);
+}
+
+async function dashScan(force) {
+  const api = dashApi();
+  if (!api) return;
+  const w = dashWindow();
+  const res = await api.dash_start_scan({ start: w.start, end: w.end, force: !!force });
+  if (res && res.error) { setDashStatus('Refresh failed: ' + res.error, true); return; }
+  if (res && res.busy) { pollDash(true); return; }     // another window is scanning
+  dash.scanned.add(w.start + '|' + w.end);
+  pollDash(false);
+}
+
+async function pollDash(thenRescan) {
+  if (dash.polling) return;
+  dash.polling = true;
+  setDashBusy(true);
+  let final = null;
+  try {
+    for (;;) {
+      const s = await dashApi().dash_status();
+      if (s.state === 'running') {
+        const pct = s.total ? ` (${s.done || 0}/${s.total})` : (s.done ? ` — ${s.done} items` : '');
+        setDashStatus((s.message || 'Reading Outlook…') + pct);
+        await sleep(700);
+        continue;
+      }
+      final = s;
+      break;
+    }
+  } catch (e) {
+    final = { state: 'error', message: e.message };
+  } finally {
+    dash.polling = false;
+    setDashBusy(false);
+  }
+  if (thenRescan) { dashScan(false); return; }
+  await dashReload();
+  if (final && final.state === 'error') setDashStatus('Refresh failed: ' + final.message, true);
+  else if (final && final.message) setDashStatus(dashStatusLine() + ' · ' + final.message, true);
+}
+
+function dashStatusLine() {
+  const d = dash.data;
+  if (!d) return '';
+  const parts = [];
+  if (d.scanned_at) {
+    const t = new Date(d.scanned_at);
+    parts.push('Updated ' + t.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+  } else {
+    parts.push('Not read from Outlook yet');
+  }
+  const pending = d.items.filter(i => i.src === 'pending').length;
+  const kw = d.items.filter(i => i.src === 'heuristic' && i.entities.length).length;
+  if (pending) parts.push(`${pending} waiting to be categorized`);
+  if (!d.ai_ready && (pending || kw)) parts.push('local model not ready — keyword-based categories until the next refresh');
+  else if (kw) parts.push(`${kw} categorized by keywords (refresh to retry the model)`);
+  return parts.join(' · ');
+}
+
+// ---- Merge & aggregate -----------------------------------------------
+function companyName(key) {
+  const c = dash.data && dash.data.companies[key];
+  if (c) return c.name;
+  return key.startsWith('manual:') ? key.slice(7) : key;
+}
+
+function dashEffItems() {
+  const d = dash.data;
+  const out = [];
+  for (const it of d.items) {
+    const ov = d.overrides[it.id] || {};
+    out.push({
+      ...it,
+      auto: true,
+      orig: it,
+      category: ov.category || it.category,
+      summary: 'summary' in ov ? ov.summary : it.summary,
+      qty: 'qty' in ov ? ov.qty : 1,
+      hidden: 'hidden' in ov ? ov.hidden : !!it.auto_hidden,
+      entities: ov.entities || it.entities,
+      edited: ['category', 'summary', 'qty', 'entities', 'hidden'].some(k => k in ov),
+    });
+  }
+  for (const m of d.manual) {
+    out.push({ ...m, auto: false, hidden: false, kind: m.adjustment ? 'adjustment' : 'manual' });
+  }
+  return out;
+}
+
+function dashModel() {
+  const tracked = dash.data.settings.tracked_people.map(p => p.name);
+  const bars = new Map();
+  const mk = (key, label, group, primary) => {
+    if (!bars.has(key)) {
+      bars.set(key, {
+        key, label, group, primary, keys: new Set(), total: 0, items: [], hidden: [],
+        counts: Object.fromEntries(CAT_ORDER.map(c => [c, 0])),
+      });
+    }
+    return bars.get(key);
+  };
+  tracked.forEach(n => mk('i:' + n, n, 'internal', 'int:' + n));
+  mk('o:internal', 'Other – Internal', 'internal', OTHER_INTERNAL);
+  mk('t:tasks', 'Other Tasks', 'tasks', OTHER_TASKS);
+
+  const barFor = ek => {
+    if (ek.startsWith('cust:')) {
+      const name = companyName(ek.slice(5));
+      return mk('c:' + name.toLowerCase(), name, 'customer', ek);
+    }
+    if (ek === OTHER_TASKS) return bars.get('t:tasks');
+    if (ek === OTHER_INTERNAL) return bars.get('o:internal');
+    if (ek.startsWith('int:')) {
+      const n = ek.slice(4);
+      return tracked.includes(n) ? bars.get('i:' + n) : bars.get('o:internal');
+    }
+    return null;
+  };
+
+  const unassigned = [], unassignedHidden = [];
+  let custTotal = 0, intTotal = 0;
+  for (const it of dashEffItems()) {
+    const hit = new Set();
+    for (const ek of it.entities) {
+      const b = barFor(ek);
+      if (b) { b.keys.add(ek); hit.add(b); }
+    }
+    if (!hit.size) { (it.hidden ? unassignedHidden : unassigned).push(it); continue; }
+    let cust = false, intl = false;
+    for (const b of hit) {
+      if (it.hidden) { b.hidden.push(it); continue; }
+      b.items.push(it);
+      b.counts[it.category] = (b.counts[it.category] || 0) + it.qty;
+      b.total += it.qty;
+      cust = cust || b.group === 'customer';
+      intl = intl || b.group === 'internal';
+    }
+    if (!it.hidden) {
+      if (cust) custTotal += it.qty;
+      if (intl) intTotal += it.qty;
+    }
+  }
+
+  // A merged customer bar's "primary" key (where manual items land) is its
+  // first real domain, so it stays stable as items come and go.
+  for (const b of bars.values()) {
+    if (b.group !== 'customer') continue;
+    const ks = [...b.keys].sort((a, c) => (a.startsWith('cust:manual:') - c.startsWith('cust:manual:')) || a.localeCompare(c));
+    b.primary = ks[0];
+    b.label = companyName(b.primary.slice(5));
+  }
+
+  const sortItems = list => list.sort((a, b) =>
+    (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
+  for (const b of bars.values()) { sortItems(b.items); sortItems(b.hidden); }
+  sortItems(unassigned);
+
+  const customers = [...bars.values()]
+    .filter(b => b.group === 'customer' && (b.total > 0 || b.items.length))
+    .sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
+  const internal = [...tracked.map(n => bars.get('i:' + n)), bars.get('o:internal')];
+  return {
+    bars, customers, internal, tasks: bars.get('t:tasks'),
+    unassigned, unassignedHidden, custTotal, intTotal,
+  };
+}
+
+// ---- Rendering -------------------------------------------------------
+function renderDashboard() {
+  renderDashControls();
+  const body = document.getElementById('dash-body');
+  if (!dashApi()) {
+    if (!dash.noBridge) {   // the bridge can take a moment to appear
+      body.innerHTML = '<div class="card"><div class="empty">Starting…</div></div>';
+      return;
+    }
+    body.innerHTML = `<div class="card"><div class="empty" style="padding:28px 0">
+      <div class="empty-icon">○</div>
+      The dashboard reads Outlook through the desktop app.<br>
+      Start it with <code>python tracker_app.py</code> (or the packaged exe).</div></div>`;
+    return;
+  }
+  if (!dash.data) {
+    body.innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
+    return;
+  }
+  dash.model = dashModel();
+  const m = dash.model;
+  const companies = m.customers.filter(b => b.total > 0).length;
+
+  const legend = CAT_ORDER.map(c =>
+    `<span><i style="background:var(--cat-${c})"></i>${esc(c === 'task' ? 'Other task' : CAT_LABEL[c])}</span>`).join('');
+
+  const unTotal = m.unassigned.length;
+  body.innerHTML = `
+    <div class="stats-row stats-4">
+      <div class="stat-card"><div class="stat-label">Customer interactions</div><div class="stat-value">${m.custTotal}</div></div>
+      <div class="stat-card"><div class="stat-label">Companies</div><div class="stat-value">${companies}</div></div>
+      <div class="stat-card"><div class="stat-label">Internal interactions</div><div class="stat-value">${m.intTotal}</div></div>
+      <div class="stat-card"><div class="stat-label">Other tasks</div><div class="stat-value">${m.tasks.total}</div></div>
+    </div>
+    <div class="card dash-card${dash.polling ? ' loading' : ''}">
+      <div class="dash-card-head">
+        <div class="legend">${legend}</div>
+        <div class="seg small" role="group" aria-label="View">
+          <button class="${dash.view === 'chart' ? 'on' : ''}" onclick="setDashView('chart')">Chart</button>
+          <button class="${dash.view === 'table' ? 'on' : ''}" onclick="setDashView('table')">Table</button>
+        </div>
+      </div>
+      ${dash.view === 'chart' ? dashChartHTML(m) : dashTableHTML(m)}
+      <div class="dash-foot">
+        <span class="hint">Click any bar for details and edits.</span>
+        ${unTotal ? `<button class="btn btn-ghost btn-sm" onclick="openDrill('${UNASSIGNED}')">${unTotal} interaction${unTotal === 1 ? '' : 's'} not tied to anyone — review</button>` : ''}
+      </div>
+    </div>`;
+
+  if (dash.openBar) renderDrill();
+}
+
+function setDashView(v) { dash.view = v; renderDashboard(); }
+
+function dashRowHTML(b, max) {
+  const segs = CAT_ORDER.filter(c => b.counts[c] > 0)
+    .map(c => `<span class="dseg" style="flex-grow:${b.counts[c]};background:var(--cat-${c})"></span>`).join('');
+  const shown = Math.max(0, b.total);
+  const pct = shown > 0 ? Math.max(0.8, (shown / max) * 86) : 0;
+  return `<button class="drow" data-bar="${esc(b.key)}" onclick="openDrill(this.dataset.bar)"
+      onmousemove="dashTip(event, this.dataset.bar)" onmouseleave="hideDashTip()"
+      onfocus="dashTipFocus(this)" onblur="hideDashTip()"
+      aria-label="${esc(b.label)}: ${b.total}. ${esc(dashBreakdownText(b))}">
+    <span class="dlabel">${esc(b.label)}</span>
+    <span class="dtrack"><span class="dbar" style="width:${pct}%">${segs}</span><span class="dval">${b.total}</span></span>
+  </button>`;
+}
+
+function dashBreakdownText(b) {
+  return CAT_ORDER.filter(c => b.counts[c]).map(c => `${CAT_LABEL[c]} ${b.counts[c]}`).join(', ');
+}
+
+function dashChartHTML(m) {
+  const all = [...m.customers, ...m.internal, m.tasks];
+  const max = Math.max(1, ...all.map(b => b.total));
+  const custList = dash.showAllCustomers ? m.customers : m.customers.slice(0, CUSTOMERS_SHOWN);
+  const more = m.customers.length - custList.length;
+  const toggle = m.customers.length > CUSTOMERS_SHOWN
+    ? `<button class="btn btn-ghost btn-sm" onclick="dash.showAllCustomers=!dash.showAllCustomers;renderDashboard()">
+         ${dash.showAllCustomers ? 'Show top ' + CUSTOMERS_SHOWN : 'Show all ' + m.customers.length}</button>` : '';
+  return `
+    <div class="dsec">
+      <div class="dsec-title"><span>Customers · ${m.customers.length} compan${m.customers.length === 1 ? 'y' : 'ies'}</span>${toggle}</div>
+      ${custList.length ? custList.map(b => dashRowHTML(b, max)).join('')
+                        : '<div class="dempty">No customer interactions in this window.</div>'}
+      ${more > 0 ? `<div class="dempty">+ ${more} more</div>` : ''}
+    </div>
+    <div class="dsec">
+      <div class="dsec-title"><span>Internal</span></div>
+      ${m.internal.map(b => dashRowHTML(b, max)).join('')}
+      ${m.internal.length === 1 ? `<div class="dempty">Give people their own bar (e.g. your RSMs) in
+        <button class="btn btn-ghost btn-sm" onclick="openDashSettings()">Settings</button></div>` : ''}
+    </div>
+    <div class="dsec">
+      <div class="dsec-title"><span>Other</span></div>
+      ${dashRowHTML(m.tasks, max)}
+    </div>`;
+}
+
+function dashTableHTML(m) {
+  const cats = CAT_ORDER;
+  const head = `<tr><th>Name</th>${cats.map(c => `<th>${esc(CAT_LABEL[c])}</th>`).join('')}<th>Total</th></tr>`;
+  const row = b => `<tr class="clickable" data-bar="${esc(b.key)}" onclick="openDrill(this.dataset.bar)">
+      <td>${esc(b.label)}</td>${cats.map(c => `<td>${b.counts[c] || ''}</td>`).join('')}<td class="total">${b.total}</td></tr>`;
+  const sec = (t, rows) => `<tr class="dt-sec"><td colspan="${cats.length + 2}">${t}</td></tr>${rows}`;
+  return `<table class="dtable"><thead>${head}</thead><tbody>
+    ${sec('Customers', m.customers.map(row).join('') || `<tr><td colspan="${cats.length + 2}" class="dempty">None</td></tr>`)}
+    ${sec('Internal', m.internal.map(row).join(''))}
+    ${sec('Other', row(m.tasks))}
+  </tbody></table>`;
+}
+
+// ---- Tooltip (values lead, labels follow; built with textContent) -----
+function buildDashTip(key) {
+  const b = dash.model && dash.model.bars.get(key);
+  const tip = document.getElementById('dash-tip');
+  if (!b) return null;
+  tip.replaceChildren();
+  const title = document.createElement('div');
+  title.className = 'dtip-title';
+  title.textContent = b.label;
+  tip.appendChild(title);
+  const cats = b.group === 'tasks' ? CAT_ORDER.filter(c => c === 'task' || b.counts[c])
+                                   : CAT_ORDER.filter(c => c !== 'task' || b.counts[c]);
+  for (const c of cats) {
+    const row = document.createElement('div');
+    row.className = 'dtip-row' + (b.counts[c] ? '' : ' zero');
+    const key = document.createElement('span');
+    key.className = 'dtip-key';
+    key.style.background = `var(--cat-${c})`;
+    const val = document.createElement('span');
+    val.className = 'dtip-val';
+    val.textContent = b.counts[c] || 0;
+    const lab = document.createElement('span');
+    lab.className = 'dtip-lab';
+    lab.textContent = c === 'task' ? 'Other tasks' : CAT_LABEL[c];
+    row.append(key, val, lab);
+    tip.appendChild(row);
+  }
+  const tot = document.createElement('div');
+  tot.className = 'dtip-total';
+  const tl = document.createElement('span');
+  tl.textContent = 'Total';
+  const tv = document.createElement('b');
+  tv.textContent = b.total;
+  tot.append(tl, tv);
+  tip.appendChild(tot);
+  const hint = document.createElement('div');
+  hint.className = 'dtip-hint';
+  hint.textContent = 'Click for details';
+  tip.appendChild(hint);
+  return tip;
+}
+
+function placeDashTip(tip, x, y) {
+  const r = tip.getBoundingClientRect();
+  const left = Math.min(x + 14, window.innerWidth - r.width - 8);
+  const top = (y + 14 + r.height > window.innerHeight - 8) ? y - r.height - 10 : y + 14;
+  tip.style.left = Math.max(8, left) + 'px';
+  tip.style.top = Math.max(8, top) + 'px';
+  tip.classList.add('show');
+}
+
+function dashTip(ev, key) {
+  const tip = buildDashTip(key);
+  if (tip) placeDashTip(tip, ev.clientX, ev.clientY);
+}
+
+function dashTipFocus(el) {
+  const tip = buildDashTip(el.dataset.bar);
+  if (!tip) return;
+  const r = el.getBoundingClientRect();
+  placeDashTip(tip, r.left + 200, r.bottom - 6);
+}
+
+function hideDashTip() {
+  const tip = document.getElementById('dash-tip');
+  if (tip) tip.classList.remove('show');
+}
+
+// ---- Drill-down ------------------------------------------------------
+function currentDrillBar() {
+  const m = dash.model;
+  if (!m) return null;
+  if (dash.openBar === UNASSIGNED) {
+    return { key: UNASSIGNED, label: 'Not tied to anyone', group: 'unassigned',
+             items: m.unassigned, hidden: m.unassignedHidden, keys: new Set(),
+             counts: {}, total: m.unassigned.length };
+  }
+  return m.bars.get(dash.openBar) || null;
+}
+
+function openDrill(key) {
+  hideDashTip();
+  dash.openBar = key;
+  dash.showHidden = false;
+  renderDrill();
+  document.getElementById('dash-modal').classList.add('open');
+  document.getElementById('dash-modal-box').scrollTop = 0;
+}
+
+function closeDrill() {
+  dash.openBar = null;
+  document.getElementById('dash-modal').classList.remove('open');
+}
+
+function findEff(id) {
+  const b = currentDrillBar();
+  if (b) {
+    const hit = b.items.find(i => i.id === id) || b.hidden.find(i => i.id === id);
+    if (hit) return hit;
+  }
+  return dashEffItems().find(i => i.id === id) || null;
+}
+
+function moveTargetsHTML(b) {
+  const m = dash.model;
+  const opt = t => `<option value="${esc(t.key)}">${esc(t.label)}</option>`;
+  const custs = m.customers.filter(t => t.key !== b.key);
+  return `<option value="">${b.group === 'unassigned' ? 'Assign to…' : 'Move to…'}</option>
+    ${custs.length ? `<optgroup label="Customers">${custs.map(opt).join('')}</optgroup>` : ''}
+    <option value="__new">+ New company…</option>
+    <optgroup label="Internal">${m.internal.filter(t => t.key !== b.key).map(opt).join('')}</optgroup>
+    ${b.key !== 't:tasks' ? `<optgroup label="Other">${opt(m.tasks)}</optgroup>` : ''}`;
+}
+
+function kindText(it) {
+  if (it.kind === 'email') {
+    return (it.dir === 'sent' ? 'Sent email' : 'Received email') +
+      (it.thread > 1 ? ` · thread of ${it.thread}` : '');
+  }
+  if (it.kind === 'meeting') return `Meeting · ${it.minutes} min · ${it.attendees} people`;
+  if (it.kind === 'adjustment') return 'Count adjustment';
+  return 'Added manually';
+}
+
+function drillRowHTML(it, b) {
+  const others = [];
+  for (const ek of it.entities) {
+    if (b.keys.has(ek)) continue;
+    const name = ek.startsWith('cust:') ? companyName(ek.slice(5))
+      : ek === OTHER_INTERNAL ? 'Other – Internal'
+      : ek === OTHER_TASKS ? 'Other Tasks' : ek.slice(4);
+    if (!others.includes(name)) others.push(name);
+  }
+  const people = [];
+  if (it.people) {
+    for (const ek of (b.group === 'unassigned' ? Object.keys(it.people) : [...b.keys])) {
+      for (const p of (it.people[ek] || [])) if (!people.includes(p)) people.push(p);
+    }
+  }
+  const meta = [];
+  if (it.auto && it.summary) meta.push(`<b>${esc(it.subject)}</b>`);
+  if (it.detail) meta.push(`“${esc(it.detail)}”`);
+  if (people.length) meta.push(esc(people.slice(0, 6).join(', ') + (people.length > 6 ? ` +${people.length - 6}` : '')));
+  if (others.length) meta.push('Also counts toward: ' + esc(others.join(', ')));
+  if (it.note) meta.push(esc(it.note));
+  if (it.hidden && it.auto_hidden && !(dash.data.overrides[it.id] || {}).hidden) {
+    meta.push('The model judged this not a real interaction (newsletter, notification, etc.)');
+  }
+
+  const tag = !it.auto ? '' : it.edited ? '<span class="dd-tag edited">edited</span>'
+    : it.src === 'llm' ? '<span class="dd-tag">AI</span>'
+    : it.src === 'pending' ? '<span class="dd-tag">AI pending</span>'
+    : '<span class="dd-tag">keywords</span>';
+  const cats = INTERACTION_CATS.concat(b.key === 't:tasks' || it.category === 'task' ? ['task'] : []);
+  const catOpts = cats.map(c =>
+    `<option value="${c}"${c === it.category ? ' selected' : ''}>${esc(c === 'task' ? 'Other task' : CAT_LABEL[c])}</option>`).join('');
+  const date = fmtDay(it.date, { weekday: 'short', month: 'numeric', day: 'numeric' });
+
+  let actions;
+  if (it.hidden) {
+    actions = `<button class="btn btn-ghost btn-sm" onclick="ddRestore(this)">Restore</button>`;
+  } else if (it.auto) {
+    actions = (it.edited ? `<button class="btn btn-ghost btn-sm" onclick="ddReset(this)" title="Undo all edits to this interaction">Reset</button>` : '') +
+      `<button class="btn btn-danger-ghost btn-sm" onclick="ddHide(this)" title="Remove from every bar">Hide</button>`;
+  } else {
+    actions = `<button class="btn btn-danger-ghost btn-sm" onclick="ddDelete(this)">Delete</button>`;
+  }
+
+  return `<div class="dd-item${it.hidden ? ' is-hidden' : ''}" data-id="${esc(it.id)}">
+    <div style="min-width:0">
+      <div class="dd-top"><span class="dd-date">${esc(date)}${it.time ? ' ' + esc(it.time) : ''}</span>
+        <span>${esc(kindText(it))}</span>${tag}</div>
+      <input type="text" class="dd-summary" data-f="summary" value="${esc(it.summary || '')}"
+        placeholder="${esc(it.subject || 'Describe this item…')}"
+        onchange="ddSetSummary(this)" onkeydown="if(event.key==='Enter')this.blur()" ${it.hidden ? 'disabled' : ''}>
+      <div class="dd-meta">${meta.join(' · ')}</div>
+    </div>
+    <div class="dd-ctrl">
+      <div class="dd-line">
+        <select data-f="cat" onchange="ddSetCat(this)" aria-label="Category" ${it.hidden ? 'disabled' : ''}>${catOpts}</select>
+        <input type="number" data-f="qty" value="${it.qty}" step="1" onchange="ddSetQty(this)" aria-label="Quantity" title="Quantity" ${it.hidden ? 'disabled' : ''}>
+      </div>
+      <div class="dd-line">
+        ${it.hidden ? '<span style="flex:1"></span>' : `<select data-f="move" onchange="ddMove(this)" aria-label="Move">${moveTargetsHTML(b)}</select>`}
+        <div class="dd-actions">${actions}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderDrill() {
+  const b = currentDrillBar();
+  if (!b) { closeDrill(); return; }
+  const box = document.getElementById('dash-modal-body');
+  const scroller = document.getElementById('dash-modal-box');
+  const w = dashWindow();
+
+  // Remember focus so an edit-triggered re-render doesn't steal the next click.
+  const ae = document.activeElement;
+  let restore = null;
+  if (ae && box.contains(ae) && ae.dataset.f) {
+    const row = ae.closest('[data-id]');
+    restore = { id: row ? row.dataset.id : null, f: ae.dataset.f };
+  }
+  const scroll = scroller.scrollTop;
+
+  const isCust = b.group === 'customer';
+  const isTasks = b.key === 't:tasks';
+  const isUn = b.group === 'unassigned';
+  const domains = isCust ? [...b.keys].map(k => k.slice(5)).filter(k => !k.startsWith('manual:')) : [];
+  const sub = `${fmtDay(w.start, { month: 'short', day: 'numeric' })} – ${fmtDay(w.end, { month: 'short', day: 'numeric', year: 'numeric' })}`
+    + (domains.length ? ' · ' + domains.join(', ') : '');
+
+  let counts = '';
+  if (!isUn) {
+    const cats = isTasks ? CAT_ORDER.filter(c => c === 'task' || b.counts[c])
+                         : CAT_ORDER.filter(c => c !== 'task' || b.counts[c]);
+    counts = `<div class="dd-counts">${cats.map(c => `
+        <div class="dd-count"><label><i style="background:var(--cat-${c})"></i>${esc(c === 'task' ? 'Other tasks' : CAT_LABEL[c])}</label>
+        <input type="number" data-f="count-${c}" value="${b.counts[c] || 0}" step="1" onchange="ddSetCount('${c}', this.value)"
+          onkeydown="if(event.key==='Enter')this.blur()"></div>`).join('')}
+      </div>
+      <div class="dd-note">Total ${b.total}. Changing a count adds (or updates) a "count adjustment" entry below.</div>`;
+  } else {
+    counts = `<div class="dd-note" style="margin-top:12px">Included interactions that aren't counted on any bar — e.g. mail only to a distribution list, or meetings too big to credit individuals. Assign any that should count.</div>`;
+  }
+
+  const tools = isCust ? `<div class="dd-tools">
+      <button class="btn btn-sm" onclick="ddRename()">Rename / merge</button>
+      ${domains.length ? `<button class="btn btn-danger-ghost btn-sm" onclick="ddIgnoreCompany()">Ignore this company</button>` : ''}
+    </div>` : '';
+
+  const list = b.items.length ? b.items.map(it => drillRowHTML(it, b)).join('')
+    : '<div class="dempty" style="padding:12px 0">Nothing here for this window yet.</div>';
+  const hiddenBlock = b.hidden.length ? `
+    <button class="btn btn-ghost btn-sm dd-hidden-toggle" onclick="dash.showHidden=!dash.showHidden;renderDrill()">
+      ${dash.showHidden ? 'Hide' : 'Show'} ${b.hidden.length} hidden item${b.hidden.length === 1 ? '' : 's'}</button>
+    ${dash.showHidden ? b.hidden.map(it => drillRowHTML(it, b)).join('') : ''}` : '';
+
+  const add = isUn ? '' : `
+    <div class="dd-add">
+      <div><label>Date</label><input type="date" id="dd-add-date" value="${dashLastDay(w)}" min="${w.start}" max="${w.end}"></div>
+      <div><label>Category</label><select id="dd-add-cat">${(isTasks ? ['task'] : INTERACTION_CATS).map(c =>
+        `<option value="${c}">${esc(c === 'task' ? 'Other task' : CAT_LABEL[c])}</option>`).join('')}</select></div>
+      <div><label>Qty</label><input type="number" id="dd-add-qty" value="1" step="1"></div>
+      <div><label>Description</label><input type="text" id="dd-add-summary" placeholder="${isTasks ? 'e.g. Updated install guide' : 'e.g. Phone call about XR550 wiring'}"
+        onkeydown="if(event.key==='Enter')ddAdd()"></div>
+      <button class="btn btn-primary btn-sm" onclick="ddAdd()" style="margin-bottom:1px">Add</button>
+    </div>`;
+
+  box.innerHTML = `
+    <div class="dd-head">
+      <div><div class="modal-title">${esc(b.label)}</div><div class="dd-sub">${esc(sub)}</div></div>
+      <button class="btn btn-ghost btn-sm" onclick="closeDrill()" aria-label="Close">✕</button>
+    </div>
+    ${tools}
+    ${counts}
+    <div class="dd-section">${isTasks ? 'Tasks' : 'Interactions'} (${b.items.length})</div>
+    ${list}
+    ${hiddenBlock}
+    ${add}`;
+
+  scroller.scrollTop = scroll;
+  if (restore) {
+    const sel = (restore.id ? `[data-id="${CSS.escape(restore.id)}"] ` : '') + `[data-f="${restore.f}"]`;
+    const el = box.querySelector(sel);
+    if (el) el.focus();
+  }
+}
+
+// ---- Edits (each saves through the bridge, then re-renders) ------------
+function rowItem(el) {
+  return findEff(el.closest('[data-id]').dataset.id);
+}
+
+async function saveOverride(id, patch) {
+  const res = await dashApi().dash_save_override({ id, patch });
+  if (!res || res.error) { showToast((res && res.error) || 'Save failed'); return false; }
+  const ov = res.override || {};
+  const keys = Object.keys(ov).filter(k => k !== 'at');
+  if (keys.length) dash.data.overrides[id] = ov; else delete dash.data.overrides[id];
+  renderDashboard();
+  return true;
+}
+
+async function saveManual(item) {
+  const res = await dashApi().dash_save_manual({ item });
+  if (!res || res.error) { showToast((res && res.error) || 'Save failed'); return null; }
+  const list = dash.data.manual;
+  const i = list.findIndex(m => m.id === res.item.id);
+  if (i >= 0) list[i] = res.item; else list.push(res.item);
+  renderDashboard();
+  return res.item;
+}
+
+async function deleteManual(id) {
+  const res = await dashApi().dash_delete_manual({ id });
+  if (!res || res.error) { showToast((res && res.error) || 'Delete failed'); return; }
+  dash.data.manual = dash.data.manual.filter(m => m.id !== id);
+  renderDashboard();
+}
+
+function manualCopy(it) {
+  return { id: it.id, date: it.date, category: it.category, qty: it.qty, summary: it.summary,
+           entities: it.entities, adjustment: !!it.adjustment };
+}
+
+// For auto items, a value equal to the original clears that override field.
+async function editItem(it, field, value) {
+  if (it.auto) {
+    const orig = field === 'qty' ? 1 : field === 'hidden' ? !!it.orig.auto_hidden : it.orig[field];
+    const same = JSON.stringify(value) === JSON.stringify(orig);
+    return saveOverride(it.id, { [field]: same ? null : value });
+  }
+  const m = manualCopy(it);
+  m[field] = value;
+  return saveManual(m);
+}
+
+function ddSetCat(el) { const it = rowItem(el); if (it) editItem(it, 'category', el.value); }
+function ddSetSummary(el) { const it = rowItem(el); if (it) editItem(it, 'summary', el.value.trim()); }
+function ddSetQty(el) {
+  const it = rowItem(el);
+  const v = parseInt(el.value, 10);
+  if (!it) return;
+  if (isNaN(v)) { el.value = it.qty; return; }
+  editItem(it, 'qty', v);
+}
+function ddHide(el) {
+  const it = rowItem(el);
+  if (it) saveOverride(it.id, { hidden: it.orig.auto_hidden ? null : true }).then(() => showToast('Hidden — find it under "hidden items"'));
+}
+function ddRestore(el) {
+  const it = rowItem(el);
+  if (it) saveOverride(it.id, { hidden: it.orig.auto_hidden ? false : null });
+}
+function ddReset(el) {
+  const it = rowItem(el);
+  if (it) saveOverride(it.id, { category: null, summary: null, qty: null, entities: null, hidden: null });
+}
+function ddDelete(el) {
+  const it = rowItem(el);
+  if (it && confirm('Delete this item?')) deleteManual(it.id);
+}
+
+async function ensureCompany(name) {
+  name = name.trim();
+  const existing = dash.model.customers.find(b => b.label.toLowerCase() === name.toLowerCase());
+  if (existing) return existing.primary;
+  const key = 'manual:' + name;
+  const res = await dashApi().dash_set_company_name({ keys: [key], name });
+  if (res && res.error) { showToast(res.error); return null; }
+  dash.data.companies[key] = { name, src: 'alias' };
+  return 'cust:' + key;
+}
+
+async function ddMove(el) {
+  const target = el.value;
+  el.value = '';
+  const it = rowItem(el);
+  if (!target || !it) return;
+  let ek;
+  if (target === '__new') {
+    const name = prompt('Company name:');
+    if (!name || !name.trim()) return;
+    ek = await ensureCompany(name);
+    if (!ek) return;
+  } else {
+    ek = dash.model.bars.get(target).primary;
+  }
+  const cur = currentDrillBar();
+  const ents = it.entities.filter(e => !(cur && cur.keys.has(e)));
+  if (!ents.includes(ek)) ents.push(ek);
+  await editItem(it, 'entities', ents);
+  showToast(cur && cur.group === 'unassigned' ? 'Assigned' : 'Moved');
+}
+
+async function ddSetCount(cat, value) {
+  const b = currentDrillBar();
+  const v = parseInt(value, 10);
+  if (!b || isNaN(v)) { renderDrill(); return; }
+  const delta = v - (b.counts[cat] || 0);
+  if (!delta) return;
+  // Reuse this bar's existing adjustment for the category, so repeated
+  // count edits stay one visible entry instead of piling up.
+  const adj = b.items.find(i => i.kind === 'adjustment' && i.category === cat);
+  if (adj) {
+    const q = adj.qty + delta;
+    if (q === 0) return deleteManual(adj.id);
+    const m = manualCopy(adj);
+    m.qty = q;
+    return saveManual(m);
+  }
+  return saveManual({ date: dashLastDay(dashWindow()), category: cat, qty: delta,
+                      summary: 'Count adjustment', entities: [b.primary], adjustment: true });
+}
+
+async function ddAdd() {
+  const b = currentDrillBar();
+  if (!b) return;
+  const w = dashWindow();
+  const date = document.getElementById('dd-add-date').value;
+  const qty = parseInt(document.getElementById('dd-add-qty').value, 10);
+  const summary = document.getElementById('dd-add-summary').value.trim();
+  if (!isValidDate(date) || date < w.start || date > w.end) { showToast(`Pick a date between ${w.start} and ${w.end}`); return; }
+  if (isNaN(qty) || qty === 0) { showToast('Enter a quantity'); return; }
+  if (!summary) { showToast('Add a short description'); return; }
+  const saved = await saveManual({ date, qty, summary, category: document.getElementById('dd-add-cat').value,
+                                   entities: [b.primary] });
+  if (saved) showToast('Added');
+}
+
+async function ddRename() {
+  const b = currentDrillBar();
+  const name = prompt('Company name (enter an existing company\'s name to merge into it):', b.label);
+  if (!name || !name.trim() || name.trim() === b.label) return;
+  const keys = [...b.keys].map(k => k.slice(5));
+  const res = await dashApi().dash_set_company_name({ keys, name: name.trim() });
+  if (res && res.error) { showToast(res.error); return; }
+  const merged = dash.model.customers.some(c => c.key !== b.key && c.label.toLowerCase() === name.trim().toLowerCase());
+  keys.forEach(k => { dash.data.companies[k] = { name: name.trim(), src: 'alias' }; });
+  dash.openBar = 'c:' + name.trim().toLowerCase();
+  renderDashboard();
+  showToast(merged ? 'Merged' : 'Renamed');
+}
+
+async function ddIgnoreCompany() {
+  const b = currentDrillBar();
+  const values = [...b.keys].map(k => k.slice(5)).filter(k => !k.startsWith('manual:'));
+  if (!confirm(`Stop counting ${values.join(', ')}? You can undo this in Settings → Ignored.`)) return;
+  const res = await dashApi().dash_ignore({ values });
+  if (res && res.error) { showToast(res.error); return; }
+  closeDrill();
+  await dashReload();
+  showToast('Ignored');
+}
+
+// ---- Settings --------------------------------------------------------
+let dashSettingsDraft = null;
+
+async function openDashSettings() {
+  const api = dashApi();
+  if (!api) { showToast('Settings need the desktop app'); return; }
+  const s = await api.dash_get_settings();
+  dashSettingsDraft = JSON.parse(JSON.stringify(s));
+  renderDashSettings();
+  document.getElementById('dash-settings-modal').classList.add('open');
+}
+
+function closeDashSettings() {
+  document.getElementById('dash-settings-modal').classList.remove('open');
+  dashSettingsDraft = null;
+}
+
+function readSettingsForm() {
+  const s = dashSettingsDraft;
+  const val = id => document.getElementById(id).value;
+  s.internal_domains = val('set-domains').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean);
+  s.ignored = val('set-ignored').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean);
+  s.max_meeting_attendees = parseInt(val('set-maxatt'), 10) || 10;
+  s.max_companies = parseInt(val('set-maxco'), 10) || 4;
+  s.include_inbox_subfolders = document.getElementById('set-subfolders').checked;
+  s.tracked_people = [...document.querySelectorAll('.set-person')].map(row => ({
+    name: row.querySelector('.sp-name').value.trim(),
+    emails: row.querySelector('.sp-emails').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean),
+  }));
+  return s;
+}
+
+function renderDashSettings() {
+  const s = dashSettingsDraft;
+  document.getElementById('dash-settings-body').innerHTML = `
+    <div class="dd-head" style="margin-bottom:14px"><div class="modal-title">Dashboard settings</div>
+      <button class="btn btn-ghost btn-sm" onclick="closeDashSettings()" aria-label="Close">✕</button></div>
+    <div class="form-row">
+      <label>People with their own bar</label>
+      ${s.tracked_people.map((p, i) => `
+        <div class="set-person">
+          <input type="text" class="sp-name" value="${esc(p.name)}" placeholder="Full name">
+          <input type="text" class="sp-emails" value="${esc(p.emails.join(', '))}" placeholder="Email(s) — optional">
+          <button class="btn btn-danger-ghost btn-sm" onclick="readSettingsForm();dashSettingsDraft.tracked_people.splice(${i},1);renderDashSettings()">Remove</button>
+        </div>`).join('')}
+      <button class="btn btn-sm" onclick="readSettingsForm();dashSettingsDraft.tracked_people.push({name:'',emails:[]});renderDashSettings()">+ Add person</button>
+      <div class="set-hint">E.g. your RSMs. Matched by display name ("Doe, Jane" = "Jane Doe") or common address patterns (jdoe@…, jane.doe@…). If someone goes by a different name in Outlook, add their email.</div>
+    </div>
+    <div class="form-row">
+      <label>Internal email domains</label>
+      <input type="text" id="set-domains" value="${esc(s.internal_domains.join(', '))}">
+      <div class="set-hint">Everyone else is treated as a customer. Your own domain is always internal.</div>
+    </div>
+    <div class="form-row">
+      <label>Ignored domains / addresses</label>
+      <textarea id="set-ignored" style="min-height:70px" placeholder="one per line">${esc(s.ignored.join('\n'))}</textarea>
+      <div class="set-hint">Never counted. Automated senders (noreply@, notifications@…) and newsletters are skipped automatically.</div>
+    </div>
+    <div class="set-grid form-row">
+      <div><label>Largest meeting that counts for internal people</label>
+        <input type="number" id="set-maxatt" min="2" value="${s.max_meeting_attendees}">
+        <div class="set-hint">Bigger meetings (all-hands, trainings) still count for customers.</div></div>
+      <div><label>Most companies per interaction</label>
+        <input type="number" id="set-maxco" min="1" value="${s.max_companies}">
+        <div class="set-hint">More than this (webinars, mass mail) isn't credited per company.</div></div>
+    </div>
+    <div class="form-row">
+      <label class="check-row" style="text-transform:none;letter-spacing:0;font-family:inherit">
+        <input type="checkbox" id="set-subfolders" ${s.include_inbox_subfolders ? 'checked' : ''}> Include Inbox subfolders</label>
+    </div>
+    <div class="btn-row" style="justify-content:flex-end">
+      <button class="btn btn-sm" onclick="closeDashSettings()">Cancel</button>
+      <button class="btn btn-primary btn-sm" onclick="saveDashSettings()">Save</button>
+    </div>`;
+}
+
+async function saveDashSettings() {
+  const before = dash.data ? dash.data.settings.include_inbox_subfolders : null;
+  const s = readSettingsForm();
+  s.tracked_people = s.tracked_people.filter(p => p.name);
+  const res = await dashApi().dash_save_settings({ settings: s });
+  if (!res || res.error) { showToast((res && res.error) || 'Save failed'); return; }
+  closeDashSettings();
+  showToast('Settings saved');
+  if (before !== null && before !== res.settings.include_inbox_subfolders) {
+    dash.scanned.clear();
+    dashLoad();
+  } else {
+    dashReload();
+  }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('dash-settings-modal').classList.contains('open')) closeDashSettings();
+  else if (document.getElementById('dash-modal').classList.contains('open')) closeDrill();
+});
+window.addEventListener('scroll', hideDashTip, true);
+
+// =====================================================================
+// FSE Weekly Status Report tab
+//
+// Python (status_report.py) drafts a week's report with the local model and
+// writes it into the user's template. This tab shows the draft as editable
+// rows; every edit is saved (debounced) so drafts survive restarts.
+// Draft shape: {week, summary, se_requests_open, recap[], next[], two[], risks[]}
+// =====================================================================
+const rep = {
+  offset: 0,            // weeks relative to the current week (<= 0)
+  data: null,           // report_get payload: settings, regions, types, draft
+  draft: null,          // the draft being edited
+  saveTimer: null,
+  polling: false,
+  showSettings: false,
+};
+const REP_SECTIONS = {
+  recap: { title: "This Week's Recap", hint: 'One row per activity. Untick to leave a row out.' },
+  next:  { title: "Next Week's Scheduled Activities", hint: 'From your calendar. Travel: Y, N or TBD.' },
+  two:   { title: '2 Weeks Out', hint: 'From your calendar.' },
+  risks: { title: 'Risks / Follow-ups', hint: 'Suggestions are left out until you tick them. Due = a date or "none".' },
+};
+
+function repApi() {
+  const a = window.pywebview && window.pywebview.api;
+  return a && a.report_get ? a : null;
+}
+
+function repMonday() {
+  return addDays(mondayOf(today()), 7 * rep.offset);
+}
+
+function setRepStatus(text, warn) {
+  const el = document.getElementById('rep-status');
+  el.className = 'run-status' + (warn ? ' warn' : '');
+  el.textContent = text || '';
+}
+
+function shiftRepWeek(n) {
+  rep.offset = Math.min(0, rep.offset + n);
+  repLoad();
+}
+
+function renderRepHeader() {
+  const mon = repMonday();
+  const sub = rep.offset === 0 ? 'This week' : rep.offset === -1 ? 'Last week' : `${-rep.offset} weeks ago`;
+  document.getElementById('rep-week').innerHTML =
+    `Week of ${esc(fmtDay(mon, { month: 'short', day: 'numeric', year: 'numeric' }))}<span class="range-sub">${sub}</span>`;
+  document.getElementById('rep-next').disabled = rep.offset >= 0;
+}
+
+async function repLoad() {
+  renderRepHeader();
+  const api = repApi();
+  if (!api) {
+    document.getElementById('rep-settings').innerHTML = '';
+    document.getElementById('rep-body').innerHTML = `<div class="card"><div class="empty" style="padding:28px 0">
+      <div class="empty-icon">○</div>The status report reads Outlook through the desktop app.<br>
+      Start it with <code>python tracker_app.py</code> (or the packaged exe).</div></div>`;
+    return;
+  }
+  const week = repMonday();
+  try {
+    const res = await api.report_get({ week });
+    if (res.error) throw new Error(res.error);
+    if (week !== repMonday()) return;                   // user moved on
+    rep.data = res;
+    rep.draft = res.draft ? JSON.parse(JSON.stringify(res.draft)) : null;
+    const s = res.settings;
+    if (!res.template_ok || !s.save_folder || !s.fse_name) rep.showSettings = true;
+    renderRep();
+    if (!rep.polling) setRepStatus(repStatusLine());
+  } catch (e) {
+    setRepStatus('Could not load the report: ' + e.message, true);
+  }
+}
+
+function repStatusLine() {
+  const d = rep.draft;
+  if (!d) return '';
+  if (!d.generated_at) return 'Started blank.';
+  const t = new Date(d.generated_at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `Drafted ${t} ${d.ai ? 'with the local model' : 'with keyword rules'}` + (d.note ? ` · ${d.note}` : '') +
+    ' · edits save automatically';
+}
+
+// ---- Rendering ----
+function renderRep() {
+  renderRepSettings();
+  const body = document.getElementById('rep-body');
+  const d = rep.draft;
+  if (!d) {
+    const mon = repMonday();
+    body.innerHTML = `<div class="card"><div class="empty" style="padding:26px 0">
+      <div class="empty-icon">○</div>No draft for this week yet.<br>
+      <b>Draft with AI</b> reads your mail and calendar for
+      ${esc(fmtDay(mon, { month: 'short', day: 'numeric' }))} – ${esc(fmtDay(addDays(mon, 6), { month: 'short', day: 'numeric' }))}
+      and your calendar for the two weeks after, then fills every section for you to review.
+      <div class="btn-row" style="justify-content:center">
+        <button class="btn btn-primary btn-sm" onclick="repDraft()">Draft with AI</button>
+        <button class="btn btn-sm" onclick="repStartBlank()">Start blank</button>
+      </div></div></div>`;
+    return;
+  }
+  const mon = d.week;
+  const wk = n => fmtDay(addDays(mon, n), { month: '2-digit', day: '2-digit' });
+  body.innerHTML = `
+    <div class="card">
+      <label>Summary (one sentence)</label>
+      <textarea data-f="summary" style="min-height:56px">${esc(d.summary || '')}</textarea>
+      <div class="rep-numbers" id="rep-numbers">${repNumbersHTML()}</div>
+    </div>
+    ${repSectionHTML('recap', REP_SECTIONS.recap.title)}
+    ${repSectionHTML('next', `${REP_SECTIONS.next.title} (Wk of ${wk(7)})`)}
+    ${repSectionHTML('two', `${REP_SECTIONS.two.title} (Wk of ${wk(14)})`)}
+    ${repSectionHTML('risks', REP_SECTIONS.risks.title)}`;
+  updateRepNumbers();
+}
+
+function repSectionHTML(sec, title) {
+  const rows = rep.draft[sec] || [];
+  return `<div class="card rep-sec">
+    <div class="rep-sec-head"><span>${esc(title)}</span><span class="hint">${esc(REP_SECTIONS[sec].hint)}</span></div>
+    ${rows.length ? rows.map(r => repRowHTML(sec, r)).join('') : '<div class="rep-empty">Nothing here.</div>'}
+    <div class="btn-row" style="margin-top:10px"><button class="btn btn-sm" onclick="repAddRow('${sec}')">+ Add row</button></div>
+  </div>`;
+}
+
+function repOptions(list, sel) {
+  const opts = list.slice();
+  if (sel && !opts.includes(sel)) opts.push(sel);
+  return opts.map(o => `<option${o === sel ? ' selected' : ''}>${esc(o)}</option>`).join('');
+}
+
+function repRowHTML(sec, r) {
+  const types = rep.data.types;
+  const inp = (f, ph, type = 'text') => `<input type="${type}" data-f="${f}" value="${esc(r[f] || '')}" placeholder="${esc(ph)}" aria-label="${esc(ph)}">`;
+  const sel = (f, list, label) => `<select data-f="${f}" aria-label="${label}">${repOptions(list, r[f])}</select>`;
+  let fields;
+  if (sec === 'recap') {
+    fields = `<div class="rep-line recap">${inp('date', 'Date', 'date')}${inp('account', 'Dealer / account')}
+        ${sel('type', types, 'Type')}${inp('contact', 'Sales contact')}</div>
+      ${inp('outcome', 'Outcome / next step')}`;
+  } else if (sec === 'risks') {
+    fields = `<div class="rep-line risk">${inp('raised', 'Raised', 'date')}${inp('item', 'Item')}
+        ${inp('owner', 'Owner')}${inp('due', 'Due: date or none')}</div>
+      ${inp('ask', 'Ask (who, what)')}`;
+  } else {
+    fields = `<div class="rep-line plan">${inp('date', 'Date', 'date')}${inp('activity', 'Planned activity')}
+        ${sel('type', types, 'Type')}${sel('travel', rep.data.travel, 'Travel')}</div>
+      <div class="rep-line two">${inp('account', 'Dealer / account')}${inp('notes', 'Notes')}</div>`;
+  }
+  const on = r.include !== false;
+  return `<div class="rep-row${on ? '' : ' off'}" data-sec="${sec}" data-id="${esc(r.id)}">
+    <input type="checkbox" data-f="include" ${on ? 'checked' : ''} aria-label="Include this row">
+    <div class="rep-fields">${fields}</div>
+    <button class="btn btn-danger-ghost btn-sm" onclick="repDeleteRow(this)" aria-label="Delete row" title="Delete row">✕</button>
+  </div>`;
+}
+
+// The numbers strip mirrors the template's gray formulas. It's built once per
+// render; edits only update the computed counts' text, so the SE-requests box
+// (the one typed number) is never replaced while someone is clicking into it.
+function repNumbersHTML() {
+  return `
+    <div class="rep-num"><span>Demos</span><b id="rn-demo"></b></div>
+    <div class="rep-num"><span>Design reviews</span><b id="rn-design"></b></div>
+    <div class="rep-num"><span>Dealer trainings</span><b id="rn-training"></b></div>
+    <div class="rep-num"><span>SE requests open</span>
+      <input type="number" min="0" data-f="se_requests_open" value="${esc(rep.draft.se_requests_open || '')}" placeholder="—"></div>
+    <div class="rep-num"><span>Accounts supported</span><b id="rn-accounts"></b></div>`;
+}
+
+function updateRepNumbers() {
+  if (!rep.draft || !document.getElementById('rn-demo')) return;
+  const rows = (rep.draft.recap || []).filter(r => r.include !== false);
+  const count = t => rows.filter(r => r.type === t).length;
+  const accounts = new Set(rows.map(r => (r.account || '').trim().toLowerCase()).filter(Boolean));
+  document.getElementById('rn-demo').textContent = count('Demo');
+  document.getElementById('rn-design').textContent = count('Design Review');
+  document.getElementById('rn-training').textContent = count('Dealer Training');
+  document.getElementById('rn-accounts').textContent = accounts.size;
+}
+
+function renderRepSettings() {
+  const zone = document.getElementById('rep-settings');
+  if (!rep.showSettings || !rep.data) { zone.innerHTML = ''; return; }
+  const s = rep.data.settings;
+  const regions = [...new Set([...(rep.data.regions || []), s.region].filter(Boolean))];
+  const tmplOk = rep.data.template_ok;
+  zone.innerHTML = `<div class="card">
+    <div class="set-grid form-row">
+      <div><label>Your name (report header and file name)</label>
+        <input type="text" id="rs-name" value="${esc(s.fse_name)}" onchange="repSaveSettings({fse_name: this.value})"></div>
+      <div><label>Region</label>
+        <input type="text" id="rs-region" list="rs-regions" value="${esc(s.region)}" placeholder="Pick or type"
+          onchange="repSaveSettings({region: this.value})">
+        <datalist id="rs-regions">${regions.map(r => `<option value="${esc(r)}">`).join('')}</datalist></div>
+    </div>
+    <div class="form-row"><label>Template file</label>
+      <div class="rep-path"><span class="${tmplOk ? '' : 'missing'}" title="${esc(s.template_path)}">${esc(s.template_path || 'Not chosen yet')}${s.template_path && !tmplOk ? ' (not found)' : ''}</span>
+        <button class="btn btn-sm" onclick="repPick('template')">Choose…</button></div>
+      <div class="set-hint">The FSE Weekly Status Report .xlsx. Each report is a new file — the template itself is never changed. Pick the new one here when the template is updated.</div></div>
+    <div class="form-row"><label>Save reports in</label>
+      <div class="rep-path"><span class="${s.save_folder ? '' : 'missing'}" title="${esc(s.save_folder)}">${esc(s.save_folder || 'Not chosen yet')}</span>
+        <button class="btn btn-sm" onclick="repPick('folder')">Choose…</button></div>
+      <div class="set-hint">Saved in a subfolder per year as FSEStatusReport_&lt;Name&gt;_Week-&lt;Monday&gt;_v&lt;N&gt;_&lt;saved&gt;.xlsx; the version goes up if that week already has one.</div></div>
+  </div>`;
+}
+
+// ---- Editing (delegated, so re-rendering isn't needed per keystroke) ----
+function repOnEdit(ev) {
+  const el = ev.target;
+  if (!el.dataset || !el.dataset.f || !rep.draft) return;
+  const row = el.closest('[data-id]');
+  const value = el.type === 'checkbox' ? el.checked : el.value;
+  if (row) {
+    const r = (rep.draft[row.dataset.sec] || []).find(x => x.id === row.dataset.id);
+    if (!r) return;
+    r[el.dataset.f] = value;
+    if (el.type === 'checkbox') row.classList.toggle('off', !value);
+  } else {
+    rep.draft[el.dataset.f] = value;
+  }
+  updateRepNumbers();
+  repQueueSave();
+}
+
+function repQueueSave() {
+  clearTimeout(rep.saveTimer);
+  rep.saveTimer = setTimeout(repFlush, 600);
+}
+
+async function repFlush() {
+  clearTimeout(rep.saveTimer);
+  if (!rep.draft || !repApi()) return;
+  const res = await repApi().report_save_draft({ draft: rep.draft });
+  if (res && res.error) setRepStatus('Couldn’t save the draft: ' + res.error, true);
+}
+
+function repNewRow(sec) {
+  const id = Math.random().toString(36).slice(2, 10);
+  const mon = rep.draft.week;
+  if (sec === 'recap') return { id, include: true, date: dashLastDay({ end: addDays(mon, 6) }), account: '', type: 'Demo', contact: '', outcome: '' };
+  if (sec === 'risks') return { id, include: true, raised: today() < addDays(mon, 6) ? today() : addDays(mon, 6), item: '', owner: '', due: 'none', ask: '' };
+  return { id, include: true, date: addDays(mon, sec === 'next' ? 7 : 14), activity: '', type: 'Demo', account: '', notes: '', travel: 'TBD' };
+}
+
+function repAddRow(sec) {
+  const row = repNewRow(sec);
+  rep.draft[sec].push(row);
+  renderRep();
+  const el = document.querySelector(`[data-id="${row.id}"] input[type="text"]`);
+  if (el) el.focus();
+  repQueueSave();
+}
+
+function repDeleteRow(btn) {
+  const row = btn.closest('[data-id]');
+  rep.draft[row.dataset.sec] = rep.draft[row.dataset.sec].filter(r => r.id !== row.dataset.id);
+  renderRep();
+  repQueueSave();
+}
+
+function repStartBlank() {
+  rep.draft = { week: repMonday(), summary: '', se_requests_open: '', recap: [], next: [], two: [], risks: [] };
+  renderRep();
+  repFlush();
+}
+
+// ---- Settings ----
+async function repSaveSettings(patch) {
+  const res = await repApi().report_save_settings({ settings: patch });
+  if (res && res.error) { showToast(res.error); return; }
+  rep.data.settings = res.settings;
+}
+
+async function repPick(kind) {
+  const api = repApi();
+  const res = kind === 'template' ? await api.report_pick_template() : await api.report_pick_folder();
+  if (!res || res.cancelled) return;
+  if (res.error) { showToast(res.error); return; }
+  rep.data.settings = res.settings;
+  if (kind === 'template') { rep.data.template_ok = true; rep.data.regions = res.regions || []; }
+  renderRepSettings();
+}
+
+// ---- Drafting & creating ----
+async function repDraft() {
+  const api = repApi();
+  if (!api) return;
+  const d = rep.draft;
+  if (d && ((d.recap || []).length || d.summary) &&
+      !confirm("Replace this week's draft with a fresh one? Edits you made to it will be lost.")) return;
+  const week = repMonday();
+  const end = addDays(week, 6);
+  const logs = entries.filter(e => e.date >= week && e.date <= end)
+                      .map(e => ({ date: e.date, type: e.type, notes: e.notes }));
+  const res = await api.report_draft({ week, log_entries: logs });
+  if (res && res.error) { setRepStatus('Draft failed: ' + res.error, true); return; }
+  pollRep();
+}
+
+async function pollRep() {
+  if (rep.polling) return;
+  rep.polling = true;
+  const btns = ['rep-draft-btn', 'rep-create-btn'].map(id => document.getElementById(id));
+  btns.forEach(b => { b.disabled = true; });
+  document.getElementById('rep-draft-btn').textContent = 'Drafting…';
+  let final = null;
+  try {
+    for (;;) {
+      const s = await repApi().report_status();
+      if (s.state === 'running') { setRepStatus(s.message || 'Working…'); await sleep(700); continue; }
+      final = s;
+      break;
+    }
+  } catch (e) {
+    final = { state: 'error', message: e.message };
+  } finally {
+    rep.polling = false;
+    btns.forEach(b => { b.disabled = false; });
+    document.getElementById('rep-draft-btn').textContent = 'Draft with AI';
+  }
+  if (final.state === 'error') { setRepStatus('Draft failed: ' + final.message, true); return; }
+  await repLoad();
+  showToast('Draft ready — review and edit');
+}
+
+async function repCreate() {
+  const api = repApi();
+  if (!api) return;
+  if (!rep.draft) { showToast('Draft the report first'); return; }
+  await repFlush();
+  setRepStatus('Writing the report…');
+  const res = await api.report_generate({ draft: rep.draft });
+  if (!res || res.error) {
+    setRepStatus('Couldn’t create the report: ' + ((res && res.error) || 'unknown error'), true);
+    if (res && /template|folder|name/i.test(res.error || '')) { rep.showSettings = true; renderRepSettings(); }
+    return;
+  }
+  setRepStatus('Saved and opened in Excel: ' + res.path);
+  showToast('Report created');
+}
+
+document.getElementById('rep-body').addEventListener('input', repOnEdit);
+document.getElementById('rep-body').addEventListener('change', repOnEdit);
+
+// The pywebview bridge appears shortly after load; start the dashboard then.
+function dashOnBridgeReady() {
+  if (dashOnBridgeReady.done || !dashApi()) return;
+  dashOnBridgeReady.done = true;
+  const active = document.querySelector('.tab.active');
+  if (active && active.dataset.tab === 'dashboard') dashLoad();
+  if (active && active.dataset.tab === 'report') repLoad();
+}
+window.addEventListener('pywebviewready', dashOnBridgeReady);
+
 // --- Init ---
 document.getElementById('new-date').value = today();
 document.getElementById('run-date').value = today();
-document.getElementById('report-date').value = today();
 themePref = getStoredTheme();
 applyTheme();
 loadTypes();
@@ -1664,6 +3133,17 @@ loadEntries();
 updateHeaderCount();
 refreshAllTypeDropdowns();
 setTimeout(pollSetupStatus, 1200);
+
+try {
+  const p = localStorage.getItem(DASH_PERIOD_KEY);
+  if (p === 'week' || p === 'month') dash.period = p;
+} catch (e) {}
+renderDashboard();
+dashOnBridgeReady();                       // bridge may already be injected
+setTimeout(() => {
+  dashOnBridgeReady();
+  if (!dashApi()) { dash.noBridge = true; renderDashboard(); }
+}, 3000);
 
 // Follow the OS theme only while in "system" mode (default until the toggle is used).
 if (window.matchMedia) {

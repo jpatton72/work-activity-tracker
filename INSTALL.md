@@ -38,11 +38,18 @@ Watch the status line on the **Import** tab. It will progress through:
 
 The model download is roughly **7–8 GB, one time only** — leave the app open and let it finish. If your corporate network blocks the download, run this first launch from a network that allows it (home, hotspot); after that, everything runs fully offline.
 
-## 6. For email ingest: have Classic Outlook open
+## 6. For the dashboard and email ingest: have Classic Outlook open
 
-Open Outlook (the classic desktop app — not "New Outlook"), signed in and fully loaded, before clicking **Run ingest**. If Outlook shows a *"a program is trying to access…"* security prompt, allow it.
+Open Outlook (the classic desktop app — not "New Outlook"), signed in and fully loaded, before launching the app (the Dashboard reads Outlook as soon as it opens) or clicking **Run ingest**. If Outlook shows a *"a program is trying to access…"* security prompt, allow it.
 
-## 7. For the first voice memo: allow the microphone
+The first dashboard refresh for a period reads every message and meeting in it, so a 30-day refresh can take a few minutes the first time; after that it only reads what's new.
+
+## 7. One-time setup inside the app
+
+- **Dashboard → Settings:** add the people who should get their own bar (e.g. your RSMs). Check that the internal domain is right.
+- **Status report → Report settings:** set your name and region, choose the **FSE Weekly Status Report template** (.xlsx — get it from the team share; it isn't included with the app), and choose the folder to save reports in.
+
+## 8. For the first voice memo: allow the microphone
 
 If Windows asks, permit it (**Settings → Privacy & security → Microphone → "Let desktop apps access your microphone"**). The first memo also downloads the speech model (a few hundred MB, once) — so the first memo is slow, and every one after is quick.
 

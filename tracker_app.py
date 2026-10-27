@@ -8,8 +8,12 @@ through the pywebview bridge:
   - run_ingest        pull a day's SENT Outlook mail and classify it (local Ollama)
   - start/stop_memo   record a voice memo, transcribe it locally (faster-whisper),
                       classify the transcript into activity records
-  - generate_report   build a DMP-format weekly report (.xlsx) from the week's records
   - get_status        Ollama supervisor state (started/pulled automatically)
+  - dash_*            interaction dashboard: scan Inbox/Sent/Calendar for a
+                      window, categorize interactions, persist manual edits
+                      (engine lives in dashboard.py)
+  - report_*          FSE Weekly Status Report: AI draft for a week, edit,
+                      write into the user's template (status_report.py)
 
 On launch, a background supervisor makes Ollama "just work": it starts the
 server if it isn't running and pulls the model if it's missing, with progress
@@ -18,8 +22,8 @@ surfaced in the app. The user installs Ollama once; everything else is managed.
 Run (from source):
     python tracker_app.py
 
-Needs, in the SAME folder: sent_activity_ingest.py, weekly_report.py,
-work-activity-tracker.html. Prereqs: pip install -r requirements.txt,
+Needs, in the SAME folder: sent_activity_ingest.py, dashboard.py,
+status_report.py, work-activity-tracker.html. Prereqs: pip install -r requirements.txt,
 Classic Outlook open (for ingest), a microphone (for memos). Launch from a
 NON-elevated terminal. Windows renders via the Edge WebView2 runtime.
 """
@@ -38,7 +42,8 @@ import requests
 import webview
 
 import sent_activity_ingest as ingest   # imported only; its main() does not run
-import weekly_report
+import dashboard
+import status_report
 
 # ----------------------------------------------------------------------
 # Paths (source checkout vs frozen PyInstaller build)
@@ -198,47 +203,6 @@ def _memo_messages(date_str, transcript):
             {"role": "user", "content": user}]
 
 
-# Schema + prompt for picking each day's "main event" for the weekly report.
-DAYS_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "days": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "date": {"type": "string"},
-                    "event": {"type": "string"},
-                },
-                "required": ["date", "event"],
-            },
-        }
-    },
-    "required": ["days"],
-}
-
-
-def _day_pick_messages(day_buckets):
-    """day_buckets: {iso_date: [entries]} for weekdays that have records."""
-    blocks = []
-    for day in sorted(day_buckets):
-        lines = "\n".join(f"- [{e.get('type', '')}] {e.get('notes', '')}"
-                          for e in day_buckets[day])
-        blocks.append(f"Date {day}:\n{lines}")
-    system = (
-        "You pick the single most significant work item from each day's activity "
-        "log for a VP-level weekly report. For each date below, choose the ONE "
-        "record that best represents that day's most important work and rewrite "
-        "it as a single concise line (at most ~20 words) suitable for an "
-        "executive summary. Cover every date listed, exactly once each.\n\n"
-        'Respond with ONLY a JSON object: '
-        '{"days": [{"date": "YYYY-MM-DD", "event": "<one line>"}]}'
-    )
-    user = "Daily activity logs:\n\n" + "\n\n".join(blocks)
-    return [{"role": "system", "content": system},
-            {"role": "user", "content": user}]
-
-
 def _chat_json(messages, schema):
     """Small tolerant Ollama chat call with a custom JSON schema."""
     payload = {
@@ -260,6 +224,46 @@ def _chat_json(messages, schema):
     if start != -1 and end > start:
         text = text[start:end + 1]
     return json.loads(text)
+
+
+# ----------------------------------------------------------------------
+# Interaction dashboard engine (scans run in a background thread; the page
+# polls dash_status). The model is used only once the supervisor says ready;
+# until then interactions get keyword-based categories, upgraded on next scan.
+# ----------------------------------------------------------------------
+_DASH = dashboard.DashboardEngine(
+    chat_fn=_chat_json,
+    ai_lock=_INGEST_LOCK,
+    ai_ready=lambda: STATUS.get("stage") == "ready",
+)
+
+
+_REPORT = status_report.StatusReporter(_DASH)
+
+
+def _dialog(kind, file_types=()):
+    """Native open-file / pick-folder dialog; returns a path or ''."""
+    win = webview.windows[0] if webview.windows else None
+    if win is None:
+        return ""
+    fd = getattr(webview, "FileDialog", None)          # pywebview >= 5
+    if kind == "folder":
+        mode = fd.FOLDER if fd else webview.FOLDER_DIALOG
+        res = win.create_file_dialog(mode)
+    else:
+        mode = fd.OPEN if fd else webview.OPEN_DIALOG
+        res = win.create_file_dialog(mode, file_types=file_types)
+    if not res:
+        return ""
+    return res[0] if isinstance(res, (list, tuple)) else str(res)
+
+
+def _dates(params):
+    """Validate {start, end} ISO dates from the page."""
+    start, end = (params or {}).get("start", ""), (params or {}).get("end", "")
+    dt.date.fromisoformat(start)
+    dt.date.fromisoformat(end)
+    return start, end
 
 
 # ----------------------------------------------------------------------
@@ -387,72 +391,127 @@ class Api:
                 "seconds": int(round(seconds)),
                 "records": records}
 
-    # ---- Weekly report ----------------------------------------------------
-    def preview_report(self, params):
-        """Suggested highlights sentence + per-day main events for user editing."""
-        params = params or {}
-        entries = params.get("entries") or []
-        week_start = params.get("week_start") or dt.date.today().isoformat()
+    # ---- Interaction dashboard -------------------------------------------
+    # Every method returns {"error": "..."} instead of raising, so the page
+    # can show the message.
+    def dash_start_scan(self, params):
         try:
-            monday = dt.date.fromisoformat(week_start)
-        except ValueError:
-            return {"error": "Provide a valid week_start (YYYY-MM-DD)"}
-        monday = monday - dt.timedelta(days=monday.weekday())
-
-        # Exact counts, deterministic phrasing — the model never touches numbers.
-        highlights = weekly_report.summarize_counts(entries)
-
-        labels = ["Mon", "Tues", "Wed", "Thurs", "Fri"]
-        days = []
-        buckets = {}
-        for i in range(5):
-            iso = (monday + dt.timedelta(days=i)).isoformat()
-            todays = [e for e in entries if e.get("date") == iso]
-            if todays:
-                buckets[iso] = todays
-            days.append({"date": iso,
-                         "label": f"{labels[i]} {iso[5:7]}/{iso[8:10]}",
-                         "event": ""})
-
-        note = ""
-        picked = {}
-        if buckets:
-            try:
-                with _INGEST_LOCK:
-                    out = _chat_json(_day_pick_messages(buckets), DAYS_SCHEMA)
-                for d in out.get("days", []):
-                    if d.get("date") in buckets and d.get("event"):
-                        picked[d["date"]] = d["event"].strip()
-            except Exception:
-                note = ("Model suggestions unavailable — using each day's most "
-                        "detailed record instead. Edit freely.")
-            # Heuristic fallback for any day the model didn't cover.
-            for iso, todays in buckets.items():
-                if iso not in picked:
-                    best = max(todays, key=lambda e: len(e.get("notes", "") or ""))
-                    txt = f"{best.get('type', '')} — {best.get('notes', '')}".strip(" —")
-                    picked[iso] = txt[:160]
-        for d in days:
-            d["event"] = picked.get(d["date"], "")
-
-        return {"highlights": highlights, "days": days, "note": note}
-
-    def generate_report(self, params):
-        params = params or {}
-        entries = params.get("entries") or []
-        week_start = params.get("week_start") or dt.date.today().isoformat()
-        employee = params.get("employee") or ""
-        highlights = params.get("highlights") or ""
-        day_events = params.get("day_events")
-        try:
-            path = weekly_report.build_report(
-                entries, week_start, employee=employee,
-                highlights=highlights, day_events=day_events)
+            start, end = _dates(params)
+            return _DASH.start_scan(start, end, force=bool((params or {}).get("force")))
         except Exception as e:
-            return {"error": f"Report generation failed: {e}"}
+            return {"error": str(e)}
+
+    def dash_status(self, params=None):
+        return _DASH.status()
+
+    def dash_get_data(self, params):
+        try:
+            start, end = _dates(params)
+            return _DASH.get_data(start, end)
+        except Exception as e:
+            return {"error": str(e)}
+
+    def dash_save_override(self, params):
+        params = params or {}
+        try:
+            if not params.get("id"):
+                return {"error": "Missing item id"}
+            return {"override": _DASH.store.set_override(params["id"], params.get("patch") or {})}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def dash_save_manual(self, params):
+        try:
+            return {"item": _DASH.store.upsert_manual((params or {}).get("item"))}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def dash_delete_manual(self, params):
+        try:
+            return {"deleted": _DASH.store.delete_manual((params or {}).get("id", ""))}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def dash_set_company_name(self, params):
+        params = params or {}
+        try:
+            _DASH.store.set_alias(params.get("keys") or [], params.get("name", ""))
+            return {"ok": True}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def dash_ignore(self, params):
+        try:
+            return {"settings": _DASH.store.add_ignored((params or {}).get("values") or [])}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def dash_get_settings(self, params=None):
+        return _DASH.store.settings()
+
+    def dash_save_settings(self, params):
+        try:
+            return {"settings": _DASH.store.save_settings((params or {}).get("settings") or {})}
+        except Exception as e:
+            return {"error": str(e)}
+
+    # ---- FSE Weekly Status Report -----------------------------------------
+    def report_get(self, params):
+        try:
+            return _REPORT.get((params or {}).get("week") or dt.date.today().isoformat())
+        except Exception as e:
+            return {"error": str(e)}
+
+    def report_draft(self, params):
+        """Start the AI draft in the background; poll report_status."""
+        params = params or {}
+        try:
+            return _REPORT.start_draft(params.get("week") or dt.date.today().isoformat(),
+                                       params.get("log_entries") or [])
+        except Exception as e:
+            return {"error": str(e)}
+
+    def report_status(self, params=None):
+        return _REPORT.status()
+
+    def report_save_draft(self, params):
+        try:
+            return {"draft": _REPORT.save_draft((params or {})["draft"])}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def report_save_settings(self, params):
+        try:
+            return {"settings": _REPORT.save_settings((params or {}).get("settings") or {})}
+        except Exception as e:
+            return {"error": str(e)}
+
+    def report_pick_template(self, params=None):
+        path = _dialog("file", ("Excel workbook (*.xlsx)",))
+        if not path:
+            return {"cancelled": True}
+        problem = status_report.check_template(path)
+        if problem:
+            return {"error": problem}
+        return {"settings": _REPORT.save_settings({"template_path": path}),
+                "regions": status_report.template_regions(path)}
+
+    def report_pick_folder(self, params=None):
+        path = _dialog("folder")
+        if not path:
+            return {"cancelled": True}
+        return {"settings": _REPORT.save_settings({"save_folder": path})}
+
+    def report_generate(self, params):
+        try:
+            path = _REPORT.generate((params or {})["draft"])
+        except PermissionError:
+            return {"error": "Couldn't write the file — is a report with that name open in Excel?"}
+        except Exception as e:
+            return {"error": str(e)}
         try:
             if os.name == "nt":
-                os.startfile(path)   # pop it open in Excel
+                os.startfile(path)   # open it in Excel
         except Exception:
             pass
         return {"path": path}
