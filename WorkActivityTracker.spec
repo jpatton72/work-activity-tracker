@@ -15,6 +15,7 @@ hiddenimports = [
     "win32com", "win32com.client", "pythoncom", "pywintypes",
     "sounddevice",
     "PIL", "PIL.Image",        # openpyxl needs Pillow to keep template images
+    "pypdf",                   # text of PDF meeting-notes attachments
 ]
 
 # These ship native libraries / data files PyInstaller won't find on its own.

@@ -155,6 +155,45 @@ def build_messages(target: dt.date, sent):
     ]
 
 
+def build_notes_messages(target: dt.date, notes):
+    """Prompt for the day's meetings, as summarized by an AI notetaker.
+    `notes` comes from the dashboard engine (DashboardEngine.notes_for_day)."""
+    type_list = "\n".join(f"- {t}" for t in ACTIVITY_TYPES)
+    lines = []
+    for i, n in enumerate(notes, 1):
+        acts = "; ".join((a.get("owner") + ": " if a.get("owner") else "") + a.get("task", "")
+                         for a in n.get("action_items", [])[:4])
+        lines.append(
+            f"[{i}] {n.get('time', '')} | Meeting: {n.get('title', '')}"
+            + (f" | With: {n['with']}" if n.get("with") else "")
+            + (f"\nSummary: {n['summary']}" if n.get("summary") else "")
+            + (f"\nOutcome: {n['outcome']}" if n.get("outcome") else "")
+            + (f"\nAction items: {acts}" if acts else ""))
+    system = (
+        "You categorize a person's work MEETINGS into activity records, using the "
+        "notes an AI notetaker took. Each meeting that fits one of the activity "
+        "types below becomes one record. Skip meetings that don't correspond to "
+        "any activity type. Write each 'notes' field as a short, specific one-line "
+        "description of what they did in the meeting (who with, what about).\n\n"
+        f"Valid activity types (use these EXACT strings):\n{type_list}\n\n"
+        'Respond with ONLY a JSON object: '
+        '{"records": [{"type": "<exact type>", "notes": "<short description>"}]}'
+    )
+    user = f"Date: {target.isoformat()}\nMeetings that day:\n\n" + "\n\n".join(lines)
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def classify_notes(target, notes):
+    """Records proposed from the day's meeting notes ([] if the call fails)."""
+    out = []
+    for batch in chunk(notes, BATCH_SIZE):
+        try:
+            out.extend(classify_with_ollama(build_notes_messages(target, batch)))
+        except Exception as e:
+            print(f"  meeting notes batch FAILED: {e}")
+    return out
+
+
 # JSON schema so Ollama can constrain output structure at the token level.
 RESPONSE_SCHEMA = {
     "type": "object",

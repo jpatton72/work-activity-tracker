@@ -113,7 +113,7 @@ class Mail:
     Class = D.OL_CLASS_MAIL
 
     def __init__(self, when, subject, sender_ae, to=(), cc=(), conv="", body="",
-                 headers="", message_class="IPM.Note", extra_recipients=0):
+                 headers="", message_class="IPM.Note", extra_recipients=0, attachments=()):
         self.EntryID = _next_id()
         self.SentOn = when
         self.ReceivedTime = when
@@ -137,6 +137,7 @@ class Mail:
         for i in range(extra_recipients):
             recips.append(Recipient(AddressEntry(f"Person {i}", f"p{i}@bigco.com", False), D.OL_TO))
         self.Recipients = Coll(recips)
+        self.Attachments = Coll([Attachment(n, d) for n, d in attachments])
 
 
 class Appt:
@@ -178,12 +179,30 @@ class Appt:
         return occ
 
 
+class Attachment:
+    """olByValue attachment; SaveAsFile writes its bytes like Outlook does."""
+    Type = 1
+
+    def __init__(self, filename, data):
+        self.FileName = filename
+        self._data = data if isinstance(data, bytes) else data.encode("utf-8")
+        self.Size = len(self._data)
+
+    def SaveAsFile(self, path):
+        with open(path, "wb") as f:
+            f.write(self._data)
+
+
 class Folder:
     def __init__(self, name, items=(), subfolders=(), item_type=0):
         self.Name = name
+        self.EntryID = _next_id()
         self._items = list(items)
         self.Folders = Coll(subfolders)
         self.DefaultItemType = item_type
+        self.Parent = None
+        for f in subfolders:
+            f.Parent = self
 
     @property
     def Items(self):           # COM hands back a fresh collection each time
@@ -203,7 +222,10 @@ class CurrentUser:
 
 
 class Namespace:
-    def __init__(self, me_ae, inbox, sent, calendar):
+    def __init__(self, me_ae, inbox, sent, calendar, top_level=()):
+        # The mailbox root holds the Inbox, Sent Items and any top-level folders.
+        root = Folder("Mailbox", subfolders=[inbox, sent, calendar] + list(top_level))
+        self.Root = root
         self.CurrentUser = CurrentUser(me_ae)
         self.Accounts = Coll([Account(me_ae._smtp)])
         self._folders = {D.OL_FOLDER_INBOX: inbox, D.OL_FOLDER_SENT: sent,

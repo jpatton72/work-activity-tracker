@@ -46,7 +46,7 @@ The first dashboard refresh for a period reads every message and meeting in it, 
 
 ## 7. One-time setup inside the app
 
-- **Dashboard → Settings:** add the people who should get their own bar (e.g. your RSMs). Check that the internal domain is right.
+- **Dashboard → Settings:** add the people who should get their own bar (e.g. your RSMs). Check that the internal domain is right. If an AI notetaker emails your meeting notes into an Inbox subfolder, check that **Meeting notes folder** matches its name (default `Meeting Notes`).
 - **Status report → Report settings:** set your name and region, choose the **FSE Weekly Status Report template** (.xlsx — get it from the team share; it isn't included with the app), and choose the folder to save reports in.
 
 ## 8. For the first voice memo: allow the microphone

@@ -3,9 +3,10 @@
 dashboard.py — interaction dashboard engine for the Work Activity Tracker.
 
 Reads a date window of Classic Outlook data (Inbox + subfolders, Sent Items,
-Calendar) through the local COM object model, groups it into *interactions*,
-attributes each interaction to the people/companies involved, and asks the
-local model (Ollama) to categorize it. Nothing leaves the machine.
+Calendar, and the AI-notetaker "Meeting Notes" folder) through the local COM
+object model, groups it into *interactions*, attributes each interaction to the
+people/companies involved, and asks the local model (Ollama) to categorize it.
+Nothing leaves the machine.
 
 Units of counting
 -----------------
@@ -16,6 +17,12 @@ Units of counting
     every message inherits its thread's category.
   * Each MEETING occurrence (recurrences expanded) is ONE interaction, unless
     you declined it, it was canceled, or it hasn't started yet.
+  * MEETING NOTES (emails an AI notetaker files into the notes folder) are not
+    email interactions. Each note is read once by the model (summary, Type,
+    outcome, action items, follow-ups, attendees, organizations) and linked to
+    the calendar meeting it belongs to, which then takes its category and
+    summary from the notes. A note that matches no calendar meeting (an ad hoc
+    call) becomes a meeting interaction of its own.
 
 Attribution ("which bars does this interaction count toward?")
 ---------------------------------------------------------------
@@ -37,6 +44,8 @@ Report (Demo, Design Review, Discovery, Dealer Training, POC, Internal, Other) �
 shared by every bar it counts toward. The UI layers manual overrides and manual
 items on top; those live in dashboard.json so they survive rescans.
 
+Notetaker bots on invites and notetaker senders never count as people.
+
 Files (in ~/.work-activity-tracker/):
     dashboard.json        settings, overrides, manual items, company names
     dashboard-cache.json  extracted Outlook metadata + model classifications
@@ -49,7 +58,10 @@ import uuid
 import hashlib
 import threading
 import datetime as dt
+import tempfile
 from pathlib import Path
+
+import meeting_notes as N
 
 # ----------------------------------------------------------------------
 # Constants
@@ -104,6 +116,8 @@ def normalize_category(c):
     if c in LEGACY_CATEGORIES:
         return LEGACY_CATEGORIES[c]
     return LABEL_TO_CATEGORY.get(c.lower(), "other")
+
+
 OTHER_INTERNAL = "int:_other"   # entity key for the "Other - Internal" bar
 OTHER_TASKS = "task:other"      # entity key for the "Other Tasks" bar
 
@@ -129,6 +143,9 @@ DEFAULT_SETTINGS = {
     "max_meeting_attendees": 10,
     "max_companies": 4,
     "include_inbox_subfolders": True,
+    # Inbox subfolder your AI notetaker's emails are filed into ("/" for
+    # nested folders). Empty = don't use meeting notes.
+    "notes_folder": "Meeting Notes",
 }
 
 FREEMAIL = {
@@ -266,6 +283,8 @@ def merge_settings(saved):
             pass
     if "include_inbox_subfolders" in saved:
         s["include_inbox_subfolders"] = bool(saved["include_inbox_subfolders"])
+    if "notes_folder" in saved:
+        s["notes_folder"] = re.sub(r"\s*[\\/]+\s*", "/", str(saved["notes_folder"] or "")).strip(" /")
     return s
 
 
@@ -275,8 +294,9 @@ def merge_settings(saved):
 class People:
     """Classifies a {name, email} as me / internal / external / noise."""
 
-    def __init__(self, settings, me):
+    def __init__(self, settings, me, extra_ignored=()):
         self.s = settings
+        self.my_name = (me or {}).get("name", "")
         self.my_emails = {_norm_email(e) for e in (me or {}).get("emails", []) if e}
         self.my_key = name_key((me or {}).get("name", ""))
         self.internal = [d.lower() for d in settings["internal_domains"]]
@@ -285,7 +305,7 @@ class People:
             d = domain_of(e)
             if d and d not in FREEMAIL and d not in self.internal:
                 self.internal.append(d)
-        self.ignored = {x.lower() for x in settings["ignored"]}
+        self.ignored = {x.lower() for x in settings["ignored"]} | {x.lower() for x in extra_ignored}
         self.tracked = []
         for t in settings["tracked_people"]:
             self.tracked.append({
@@ -334,6 +354,8 @@ class People:
         """-> (kind, entity_key) ; kind in me|internal|external|skip"""
         if self.is_me(p):
             return "me", None
+        if N.is_notetaker(p):
+            return "skip", None
         email = _norm_email(p.get("email"))
         if not email:
             # Unresolvable address: only trust a name match against tracked people.
@@ -390,12 +412,19 @@ def _thread_key(m):
     return "msg:" + _hash(m.get("time"), who_)
 
 
-def build_interactions(mails, meetings, settings, me, now=None):
+def build_interactions(mails, meetings, settings, me, now=None, notes=None,
+                       window=None, resolve_org=None):
     """
     mails:    extracted mail dicts (see OutlookReader._extract_mail); 'eid'
               (the cache key) is added by the engine
     meetings: extracted meeting dicts (see OutlookReader._extract_meeting)
     now:      meetings that haven't started by this time are left out
+    notes:    meeting-note dicts (see OutlookReader._extract_note) with 'id'
+              and 'ext' (the extraction) added by the engine
+    window:   (start_iso, end_iso) — meetings outside it are only used to
+              link notes (e.g. last night's meeting, notes this morning)
+    resolve_org: organization name -> company key ('' = ignore); see
+              make_org_resolver
     Returns a list of interaction dicts. Each carries '_input' (classifier
     text), '_tents' (entity keys across its thread) and 'ckey' (hash of
     '_input'); the engine strips the underscore fields before the UI.
@@ -404,11 +433,16 @@ def build_interactions(mails, meetings, settings, me, now=None):
     grouped into threads, but only so the model categorizes the conversation
     once; each message inherits its thread's category.
     """
-    who = People(settings, me)
+    notes = [n for n in (notes or []) if (n.get("ext") or {}).get("is_meeting_notes", True)]
+    who = People(settings, me, extra_ignored=_notetaker_senders(notes, settings, me))
     max_cos = settings["max_companies"]
     max_att = settings["max_meeting_attendees"]
     now_iso = (now or dt.datetime.now()).isoformat(timespec="minutes")
+    resolve_org = resolve_org or make_org_resolver({}, settings["internal_domains"])
     out = []
+
+    def in_window(iso):
+        return window is None or window[0] <= iso < window[1]
 
     def direct_to_me(m):
         return any(who.is_me(r) for r in m.get("to", []))
@@ -499,17 +533,23 @@ def build_interactions(mails, meetings, settings, me, now=None):
             it["_input"], it["_tents"], it["ckey"] = text, view["entities"], ckey
         out.extend(items)
 
-    # ---------------- meetings ----------------
-    for mt in meetings:
-        if NOISE_SUBJECT.match(mt.get("subject") or ""):
-            continue
-        if mt["time"] > now_iso:
-            continue            # hasn't happened yet
+    # ---------------- meetings (with their meeting notes) ----------------
+    slots = [mt for mt in meetings
+             if not NOISE_SUBJECT.match(mt.get("subject") or "") and mt["time"] <= now_iso]
+    links = match_notes(slots, notes, who)
+    notes_by_slot = {}
+    for ni, si in links.items():
+        notes_by_slot.setdefault(si, []).append(notes[ni])
+
+    for si, mt in enumerate(slots):
+        if not in_window(mt["time"]):
+            continue            # here only so its notes could be linked
+        mnotes = notes_by_slot.get(si, [])
         org = mt.get("organizer") or {}
         attendees = {}
         for p, role in ([(org, "org")] + [(r, "req") for r in mt.get("required", [])]
                         + [(r, "opt") for r in mt.get("optional", [])]):
-            if not (p.get("email") or p.get("name")):
+            if not (p.get("email") or p.get("name")) or N.is_notetaker(p):
                 continue
             ident = _norm_email(p.get("email")) or (p.get("name") or "").lower()
             if ident in attendees:
@@ -520,8 +560,8 @@ def build_interactions(mails, meetings, settings, me, now=None):
                 continue
             attendees[ident] = [p, role]
         others = [(p, role) for p, role in attendees.values() if not who.is_me(p)]
-        if not others:
-            continue
+        if not others and not mnotes:
+            continue            # a solo calendar block, and no notes say otherwise
 
         customers, people = {}, {}
         for p, role in others:
@@ -531,13 +571,22 @@ def build_interactions(mails, meetings, settings, me, now=None):
             elif kind == "internal" and role in ("org", "req") and not p.get("dl"):
                 people.setdefault(ek, set()).add(_person_label(p))
 
-        notes = []
-        size = len(others) + 1
+        nt = merge_notes(mnotes) if mnotes else None
+        if nt:
+            # The invite may only list DMP people (customer joined by link):
+            # the notes say who the meeting was with.
+            if not customers:
+                customers = _note_customers(nt, who, resolve_org)
+            if not others:
+                people = _note_people(nt, who)
+
+        flags = []
+        size = max(len(others), len(nt["attendees"]) if nt else 0) + 1
         if size > max_att and people:
-            notes.append(f"{size} attendees — over {max_att}, so internal people aren't counted")
+            flags.append(f"{size} attendees — over {max_att}, so internal people aren't counted")
             people = {}
         if len(customers) > max_cos:
-            notes.append(f"{len(customers)} companies — over {max_cos}, so not counted per company")
+            flags.append(f"{len(customers)} companies — over {max_cos}, so not counted per company")
             customers = {}
         entities = {**customers, **people}
 
@@ -553,14 +602,59 @@ def build_interactions(mails, meetings, settings, me, now=None):
             "attendees": size,
             "entities": sorted(entities),
             "people": {k: sorted(v) for k, v in entities.items()},
-            "note": "; ".join(notes),
+            "note": "; ".join(flags),
         }
+        if nt:
+            item["notes"] = nt
         body = (mt.get("body") or "")[:900]
         loc = mt.get("location") or ""
         item["_input"] = _classifier_text(
             item, f"Meeting, {mins} min, {size} attendees"
                   + (f", location: {loc}" if loc else "")
-                  + (f"\nAgenda/notes: {body}" if body else ""))
+                  + (f"\nAgenda/notes: {body}" if body else "")
+                  + _notes_detail(nt))
+        item["_tents"] = item["entities"]
+        item["ckey"] = _hash(item["_input"])
+        out.append(item)
+
+    # ---------------- meetings known only from their notes ----------------
+    # (ad hoc calls that weren't on the calendar)
+    for ni, n in enumerate(notes):
+        if ni in links:
+            continue
+        nt = merge_notes([n])
+        when = f"{nt['date']}T{nt['time']}"
+        if not in_window(when) or when > now_iso:
+            continue
+        customers = _note_customers(nt, who, resolve_org)
+        people = _note_people(nt, who)
+        named = [a for a in nt["attendees"]
+                 if not N.same_person(a.get("name", ""), who.my_name)
+                 and not who.is_me({"name": a.get("name", ""), "email": a.get("email", "")})]
+        size = len(named) + 1 if named else len(customers) + len(people) + 1
+        flags = ["From meeting notes — this meeting wasn't on your calendar"]
+        if size > max_att and people:
+            flags.append(f"{size} attendees — over {max_att}, so internal people aren't counted")
+            people = {}
+        if len(customers) > max_cos:
+            flags.append(f"{len(customers)} companies — over {max_cos}, so not counted per company")
+            customers = {}
+        entities = {**customers, **people}
+        item = {
+            "id": "note:" + n["id"],
+            "kind": "meeting",
+            "from_notes": True,
+            "date": nt["date"],
+            "time": nt["time"],
+            "subject": nt["title"] or clean_subject(n.get("subject")) or "(meeting notes)",
+            "minutes": 0,
+            "attendees": size,
+            "entities": sorted(entities),
+            "people": {k: sorted(v) for k, v in entities.items()},
+            "note": "; ".join(flags),
+            "notes": nt,
+        }
+        item["_input"] = _classifier_text(item, "Meeting (from AI meeting notes)" + _notes_detail(nt))
         item["_tents"] = item["entities"]
         item["ckey"] = _hash(item["_input"])
         out.append(item)
@@ -581,6 +675,228 @@ def _classifier_text(item, detail):
         parts.append("DMP colleagues: " + ", ".join(internal + other[:5]))
     parts.append(detail)
     return "\n".join(parts)[:2200]
+
+
+# ----------------------------------------------------------------------
+# Meeting notes (pure) — linking notes to meetings, attribution from notes
+# ----------------------------------------------------------------------
+def _dt(iso):
+    return dt.datetime.fromisoformat(iso[:16])
+
+
+def _notetaker_senders(notes, settings, me):
+    """External addresses that send meeting notes, so their mail and invites
+    never count: known notetakers, automated senders, or anyone who sent two
+    or more notes. (A colleague's or customer's one-off forward isn't.)"""
+    base = People(settings, me)
+    counts = {}
+    for n in notes:
+        e = _norm_email((n.get("from") or {}).get("email"))
+        if e and e not in base.my_emails and not base.is_internal_domain(domain_of(e)):
+            counts[e] = counts.get(e, 0) + 1
+    out = set()
+    for e, c in counts.items():
+        local = e.split("@", 1)[0]
+        if c >= 2 or N.is_notetaker({"email": e}) or NOISE_LOCAL.match(local):
+            out.add(e)
+    return out
+
+
+def _attendee_people(mt):
+    return [p for p in [mt.get("organizer") or {}] + mt.get("required", []) + mt.get("optional", [])
+            if (p.get("email") or p.get("name")) and not N.is_notetaker(p)]
+
+
+def match_notes(meetings, notes, who):
+    """
+    Link each note to the calendar meeting it belongs to -> {note index: meeting index}.
+    Evidence, strongest first:
+      * the start time the notes state is within 45 min of the meeting's start
+      * the note's title shares most of its meaningful words with the subject
+      * the people named in the notes are on the invite, and the note arrived
+        within 2 h of the meeting ending
+    Notes normally arrive just after the meeting, so a meeting must have
+    started before the note arrived and ended at most 18 h earlier.
+    A note with no usable title or names goes to the one meeting that ended
+    within 2 h before it arrived. Several notes may share one meeting (some
+    notetakers send summary and action items separately).
+    """
+    links = {}
+    for ni, n in enumerate(notes):
+        ext = n.get("ext") or {}
+        recv = _dt(n["time"])
+        md, stt = ext.get("meeting_date") or "", ext.get("start_time") or ""
+        est = _dt(f"{md}T{stt}") if md and stt else None
+        title = ext.get("title") or N.clean_note_title(n.get("subject"))
+        n_names = [a.get("name", "") for a in ext.get("attendees", []) if a.get("name")]
+        n_emails = {_norm_email(a.get("email")) for a in ext.get("attendees", []) if a.get("email")}
+        best = None
+        for si, mt in enumerate(meetings):
+            ms = _dt(mt["time"])
+            me_ = ms + dt.timedelta(minutes=mt.get("minutes") or 0)
+            if est is not None:
+                gap = abs((ms - est).total_seconds())
+                if gap > 45 * 60:
+                    continue
+                tscore, short = 1 - gap / (45 * 60), gap <= 15 * 60
+            else:
+                if (md and mt["time"][:10] != md) or ms > recv:
+                    continue
+                gap = max(0.0, (recv - me_).total_seconds())
+                if gap > 18 * 3600:
+                    continue
+                tscore, short = 1 - gap / (18 * 3600), gap <= 2 * 3600
+            tsim = N.title_similarity(title, mt.get("subject"))
+            psim = 0.0
+            invited = [p for p in _attendee_people(mt) if not who.is_me(p)]
+            if invited and (n_names or n_emails):
+                hits = sum(1 for p in invited
+                           if _norm_email(p.get("email")) in n_emails
+                           or any(N.same_person(p.get("name", ""), nm) for nm in n_names))
+                psim = hits / min(len(invited), max(len(n_names), len(n_emails)))
+            ok = tsim >= 0.5 or (psim >= 0.5 and short) or (est is not None and short)
+            if ok:
+                score = 2 * tsim + psim + tscore
+                if best is None or score > best[0]:
+                    best = (score, si)
+        if best:
+            links[ni] = best[1]
+
+    taken = set(links.values())
+    for ni, n in enumerate(notes):
+        ext = n.get("ext") or {}
+        title = ext.get("title") or N.clean_note_title(n.get("subject"))
+        if ni in links or N.title_tokens(title) or ext.get("attendees"):
+            continue
+        recv = _dt(n["time"])
+        cands = [si for si, mt in enumerate(meetings)
+                 if _dt(mt["time"]) <= recv <= _dt(mt["time"])
+                 + dt.timedelta(minutes=(mt.get("minutes") or 0) + 120)]
+        if len(cands) == 1 and cands[0] not in taken:
+            links[ni] = cands[0]
+            taken.add(cands[0])
+    return links
+
+
+def merge_notes(notes):
+    """One or more notes for the same meeting -> the dict the UI and report use."""
+    first_n = notes[0]
+    first = first_n.get("ext") or {}
+
+    def uniq(values, key=lambda v: v):
+        seen, out = set(), []
+        for v in values:
+            k = key(v)
+            if k and k not in seen:
+                seen.add(k)
+                out.append(v)
+        return out
+
+    exts = [n.get("ext") or {} for n in notes]
+    llm = [e for n, e in zip(notes, exts) if n.get("ext_src") == "llm"]
+    md = first.get("meeting_date") or first_n["time"][:10]
+    tm = (first.get("start_time") if first.get("meeting_date") else "") or first_n["time"][11:16]
+    return {
+        "ids": [n["id"] for n in notes],
+        "subject": first_n.get("subject", ""),
+        "title": first.get("title") or N.clean_note_title(first_n.get("subject")),
+        "summary": " / ".join(uniq([e.get("summary", "") for e in exts], str.lower))[:400],
+        "outcome": next((e["outcome"] for e in exts if e.get("outcome")), ""),
+        "action_items": uniq([a for e in exts for a in e.get("action_items", [])],
+                             lambda a: (a.get("task") or "").lower())[:15],
+        "follow_ups": uniq([f for e in exts for f in e.get("follow_ups", [])],
+                           lambda f: ((f.get("date") or "") + (f.get("what") or "")).lower())[:6],
+        "attendees": uniq([a for e in exts for a in e.get("attendees", [])],
+                          lambda a: (a.get("email") or a.get("name") or "").lower())[:30],
+        "organizations": uniq([o for e in exts for o in e.get("organizations", [])], str.lower)[:8],
+        "type": (llm[0] if llm else first).get("type") or "Other",
+        "src": "llm" if llm else "heuristic",
+        "date": md,
+        "time": tm,
+        "received": first_n["time"],
+        "files": uniq([f for n in notes for f in n.get("files", [])]),
+    }
+
+
+def _note_customers(nt, who, resolve_org):
+    """Companies a meeting was with, per its notes: attendee emails, then the
+    organizations named (resolved to known companies where possible)."""
+    out = {}
+    for a in nt["attendees"]:
+        if a.get("email"):
+            kind, ek = who.classify({"name": a.get("name", ""), "email": a["email"]})
+            if kind == "external":
+                out.setdefault(ek, set()).add(a.get("name") or a["email"])
+    for org in nt["organizations"]:
+        key = resolve_org(org)
+        if key:
+            names = {a["name"] for a in nt["attendees"]
+                     if a.get("name") and N.org_tokens(a.get("organization")) == N.org_tokens(org)}
+            out.setdefault("cust:" + key, set()).update(names or {org})
+    return out
+
+
+def _note_people(nt, who):
+    """DMP people in the notes: tracked people by name, others by email."""
+    out = {}
+    for a in nt["attendees"]:
+        p = {"name": a.get("name", ""), "email": a.get("email", "")}
+        if who.is_me(p) or N.same_person(p["name"], who.my_name) or N.is_notetaker(p):
+            continue
+        kind, ek = who.classify(p)
+        if kind == "internal":
+            out.setdefault(ek, set()).add(p["name"] or p["email"])
+    return out
+
+
+def _notes_detail(nt):
+    if not nt:
+        return ""
+    parts = []
+    if nt.get("summary"):
+        parts.append(f"Meeting notes summary: {nt['summary']}")
+    if nt.get("outcome"):
+        parts.append(f"Outcome: {nt['outcome']}")
+    return ("\n" + "\n".join(parts)) if parts else ""
+
+
+def make_org_resolver(names_by_key, internal_domains):
+    """
+    Organization name from notes -> company key. Exact name or domain-label
+    match first, then same first word with one name's words inside the
+    other's ("Acme Security" ~ "Acme Security Systems"). Unknown names get a
+    'manual:' key (their own bar, which the user can rename/merge). DMP itself
+    ("DMP", "Digital Monitoring Products") returns ''.
+    """
+    labels = {d.split(".")[0].lower() for d in internal_domains if d}
+    index = []
+    for key, name in names_by_key.items():
+        if "@" in key:
+            continue
+        toks = N.org_tokens(name)
+        label = re.sub(r"[^a-z0-9]", "", key[7:].lower() if key.startswith("manual:")
+                       else key.split(".")[0].lower())
+        if toks:
+            index.append((set(toks), toks[0], "".join(toks), label, key))
+
+    def resolve(org):
+        toks = N.org_tokens(org)
+        if not toks:
+            return ""
+        joined, initials = "".join(toks), "".join(t[0] for t in toks)
+        if joined in labels or (len(toks) >= 2 and initials in labels):
+            return ""
+        for tset, first, j, label, key in index:
+            if joined in (j, label):
+                return key
+        for tset, first, j, label, key in index:
+            if toks[0] == first and (set(toks) <= tset or tset <= set(toks)):
+                return key
+        for tset, first, j, label, key in index:
+            if len(joined) >= 6 and len(label) >= 6 and (joined.startswith(label) or label.startswith(joined)):
+                return key
+        return "manual:" + " ".join(org.split())[:60]
+    return resolve
 
 
 # ----------------------------------------------------------------------
@@ -682,6 +998,129 @@ def classify_messages(batch):
             {"role": "user", "content": user}]
 
 
+# ---- reading one meeting note with the model ----
+NOTE_EXT_VERSION = 1            # bump when the extraction changes -> re-read notes
+NOTE_MODEL_CHARS = 9000         # note text sent to the model
+
+_PERSON = {"type": "object",
+           "properties": {"name": {"type": "string"}, "email": {"type": "string"},
+                          "organization": {"type": "string"}},
+           "required": ["name"]}
+NOTE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "is_meeting_notes": {"type": "boolean"},
+        "title": {"type": "string"},
+        "meeting_date": {"type": "string"},
+        "start_time": {"type": "string"},
+        "attendees": {"type": "array", "items": _PERSON},
+        "organizations": {"type": "array", "items": {"type": "string"}},
+        "type": {"type": "string", "enum": list(CATEGORY_LABELS.values())},
+        "summary": {"type": "string"},
+        "outcome": {"type": "string"},
+        "action_items": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"owner": {"type": "string"}, "task": {"type": "string"},
+                           "due": {"type": "string"}},
+            "required": ["owner", "task", "due"]}},
+        "follow_ups": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"date": {"type": "string"}, "what": {"type": "string"}},
+            "required": ["date", "what"]}},
+    },
+    "required": ["is_meeting_notes", "title", "type", "summary", "outcome",
+                 "action_items", "attendees", "organizations"],
+}
+
+
+def note_messages(note, me_name):
+    sent = _dt(note["time"])
+    system = (
+        "You read the notes an AI notetaker wrote for one meeting of a DMP sales "
+        f"engineer ({me_name or 'the user'}). DMP makes intrusion, access control "
+        "and video security systems sold through security dealers. Extract:\n"
+        "- is_meeting_notes: false if this email isn't notes from a meeting "
+        "(a product update, usage digest, invitation, marketing).\n"
+        "- title: the meeting's name.\n"
+        "- meeting_date, start_time: when the meeting happened (YYYY-MM-DD, 24-hour "
+        "HH:MM) — only if the notes state it, otherwise empty strings.\n"
+        "- attendees: people who took part (name; email and organization if shown). "
+        "Leave out the notetaker bot.\n"
+        "- organizations: the external organizations involved — security dealers, "
+        "end users, consultants, partners. Never DMP itself.\n"
+        "- type: exactly one of:\n" + TYPE_GUIDE + "\n"
+        "- summary: one specific sentence (max ~25 words): products, sites, problems.\n"
+        "- outcome: the result or agreed next step, one line (max ~15 words).\n"
+        "- action_items: every task assigned — owner (the person's name as written, "
+        "or empty), task (short), due (YYYY-MM-DD or empty).\n"
+        "- follow_ups: meetings or visits scheduled for a specific date (date, what).\n"
+        "Resolve relative dates (\"next Tuesday\") from the date the notes were sent.\n"
+        "Respond with ONLY JSON."
+    )
+    who = (note.get("from") or {}).get("name") or (note.get("from") or {}).get("email") or "?"
+    user = (f"Notes email subject: {note.get('subject', '')}\n"
+            f"Sent: {sent.strftime('%A')} {note['time'][:10]} {note['time'][11:16]} by {who}\n\n"
+            + (note.get("text") or "")[:NOTE_MODEL_CHARS])
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
+
+
+def _clip(v, n):
+    return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
+
+
+def _date_or_blank(v):
+    try:
+        return dt.date.fromisoformat(str(v or "")[:10]).isoformat()
+    except ValueError:
+        return ""
+
+
+def _time_or_blank(v):
+    m = re.match(r"^\s*(\d{1,2}):(\d{2})", str(v or ""))
+    if m and int(m.group(1)) < 24 and int(m.group(2)) < 60:
+        return f"{int(m.group(1)):02d}:{m.group(2)}"
+    return ""
+
+
+def normalize_note(out, note):
+    """Sanitize the model's extraction (types, lengths, dates, list sizes)."""
+    out = out if isinstance(out, dict) else {}
+
+    def dicts(key, limit):
+        return [x for x in (out.get(key) or []) if isinstance(x, dict)][:limit]
+
+    md = _date_or_blank(out.get("meeting_date"))
+    label = _clip(out.get("type"), 40)
+    return {
+        "is_meeting_notes": out.get("is_meeting_notes") is not False,
+        "title": _clip(out.get("title"), 160) or N.clean_note_title(note.get("subject")),
+        "meeting_date": md,
+        "start_time": _time_or_blank(out.get("start_time")) if md else "",
+        "attendees": [{"name": _clip(a.get("name"), 80),
+                       "email": _clip(a.get("email"), 120).lower() if "@" in str(a.get("email") or "") else "",
+                       "organization": _clip(a.get("organization"), 80)}
+                      for a in dicts("attendees", 30) if a.get("name") or a.get("email")],
+        "organizations": [o for o in dict.fromkeys(_clip(o, 80) for o in (out.get("organizations") or [])
+                                                    if isinstance(o, str)) if o][:8],
+        "type": CATEGORY_LABELS[normalize_category(label)] if is_category(label) else "Other",
+        "summary": _clip(out.get("summary"), 300),
+        "outcome": _clip(out.get("outcome"), 200),
+        "action_items": [{"owner": _clip(a.get("owner"), 60), "task": _clip(a.get("task"), 200),
+                          "due": _date_or_blank(a.get("due"))}
+                         for a in dicts("action_items", 15) if _clip(a.get("task"), 200)],
+        "follow_ups": [{"date": _date_or_blank(f.get("date")), "what": _clip(f.get("what"), 160)}
+                       for f in dicts("follow_ups", 5) if _date_or_blank(f.get("date"))],
+    }
+
+
+def heuristic_note(note, known_names=()):
+    """No-model extraction: headings and bullets, plus keyword Type."""
+    ext = N.heuristic_extract(note.get("subject"), note.get("text") or "", note["time"], known_names)
+    cat = heuristic_category(f"{ext['title']}\n{ext['summary']}\n{(note.get('text') or '')[:3000]}")
+    ext["type"] = CATEGORY_LABELS[cat]
+    return ext
+
+
 # ----------------------------------------------------------------------
 # Persistence
 # ----------------------------------------------------------------------
@@ -722,7 +1161,7 @@ class Store:
         for m in self.data["manual"]:
             m["category"] = normalize_category(m.get("category"))
         self.cache = _read_json(self.cache_file, {})
-        for k in ("mails", "meetings", "classes", "names"):
+        for k in ("mails", "meetings", "notes", "classes", "names"):
             self.cache.setdefault(k, {})
         self.cache.setdefault("scans", [])
         self.cache.setdefault("me", {})
@@ -842,6 +1281,7 @@ PR_SENDER_SMTP = "http://schemas.microsoft.com/mapi/proptag/0x5D01001F"
 PR_HEADERS = "http://schemas.microsoft.com/mapi/proptag/0x007D001F"
 PR_MESSAGE_ID = "http://schemas.microsoft.com/mapi/proptag/0x1035001F"   # Internet Message-ID
 EXTRACT_VERSION = 3             # bump to force re-extraction of cached items
+NOTE_EXTRACT_VERSION = 1        # same, for meeting notes read from Outlook
 
 OL_FOLDER_SENT = 5
 OL_FOLDER_INBOX = 6
@@ -1098,8 +1538,10 @@ class OutlookReader:
                 pass
             item = items.GetNext()
 
-    def scan_mail(self, start, end, cache, include_subfolders=True):
-        """Update `cache` (EntryID -> record) for [start, end). Returns seen IDs."""
+    def scan_mail(self, start, end, cache, include_subfolders=True, exclude=()):
+        """Update `cache` (EntryID -> record) for [start, end). Returns seen IDs.
+        Folders whose EntryID is in `exclude` (the meeting-notes folder) and
+        their subfolders are skipped."""
         seen = set()
         inbox = self.ns.GetDefaultFolder(OL_FOLDER_INBOX)
         folders = [(inbox, "in", "Inbox")]
@@ -1108,6 +1550,8 @@ class OutlookReader:
             while stack:
                 f = stack.pop()
                 try:
+                    if getattr(f, "EntryID", None) in exclude:
+                        continue
                     if f.DefaultItemType == OL_MAIL_FOLDER:
                         folders.append((f, "in", f.Name))
                         stack.extend(_iter_coll(f.Folders))
@@ -1120,6 +1564,149 @@ class OutlookReader:
                 self._walk_mail_folder(f, direction, start, end, cache, seen, label)
             except Exception:
                 continue
+        return seen
+
+    # ---- meeting notes ----
+    def find_folder(self, path):
+        """'Meeting Notes' or 'Inbox/Clients/Notes' -> MAPIFolder or None.
+        Looked up under the Inbox, then the mailbox's top level, then (for a
+        bare name) anywhere under the Inbox."""
+        parts = [p.strip() for p in re.split(r"[\\/]+", path or "") if p.strip()]
+        if not parts:
+            return None
+        inbox = self.ns.GetDefaultFolder(OL_FOLDER_INBOX)
+        roots = [inbox]
+        if parts[0].lower() == "inbox":
+            parts = parts[1:]
+        else:
+            try:
+                roots.append(inbox.Parent)
+            except Exception:
+                pass
+        if not parts:
+            return None                     # the Inbox itself can't be the notes folder
+
+        def child(folder, name):
+            for c in _iter_coll(folder.Folders):
+                try:
+                    if (c.Name or "").strip().lower() == name.lower():
+                        return c
+                except Exception:
+                    continue
+            return None
+
+        for root in roots:
+            f = root
+            for part in parts:
+                f = child(f, part) if f is not None else None
+            if f is not None:
+                return f
+        if len(parts) == 1:
+            stack = list(_iter_coll(inbox.Folders))
+            while stack:
+                f = stack.pop(0)
+                try:
+                    if (f.Name or "").strip().lower() == parts[0].lower():
+                        return f
+                    stack.extend(_iter_coll(f.Folders))
+                except Exception:
+                    continue
+        return None
+
+    @staticmethod
+    def folder_tree(folder):
+        out, stack = [], [folder]
+        while stack:
+            f = stack.pop()
+            out.append(f)
+            stack.extend(_iter_coll(f.Folders))
+        return out
+
+    def _note_files(self, item, budget):
+        """Text of attached notes files (.txt/.md/.vtt/.srt/.docx/.pdf)."""
+        texts, names = [], []
+        try:
+            atts = list(_iter_coll(item.Attachments))
+        except Exception:
+            return texts, names
+        for a in atts:
+            if budget <= 0:
+                break
+            try:
+                name = str(a.FileName or "")
+                ext = os.path.splitext(name)[1].lower()
+                if ext not in N.ATTACHMENT_TYPES or (getattr(a, "Size", 0) or 0) > N.ATTACHMENT_MAX_BYTES:
+                    continue
+                d = tempfile.mkdtemp(prefix="wat-note-")
+                path = os.path.join(d, "attachment" + ext)
+                try:
+                    a.SaveAsFile(path)
+                    with open(path, "rb") as fh:
+                        data = fh.read()
+                finally:
+                    try:
+                        os.remove(path)
+                        os.rmdir(d)
+                    except OSError:
+                        pass
+                text = N.clean_note_text(N.attachment_text(name, data), budget)
+                if text:
+                    texts.append(f"[Attached file: {name}]\n{text}")
+                    names.append(name)
+                    budget -= len(text)
+            except Exception:
+                continue
+        return texts, names
+
+    def _extract_note(self, item, when):
+        rec = {"kind": "note", "time": _iso(when),
+               "subject": str(getattr(item, "Subject", "") or ""),
+               "from": self._sender(item), "v": NOTE_EXTRACT_VERSION}
+        try:
+            rec["msgid"] = str(item.PropertyAccessor.GetProperty(PR_MESSAGE_ID) or "")
+        except Exception:
+            rec["msgid"] = ""
+        try:
+            body = N.clean_note_text(str(item.Body or ""))
+        except Exception:
+            body = ""
+        files, names = self._note_files(item, N.NOTE_TEXT_MAX - len(body))
+        rec["text"] = "\n\n".join([body] + files)[:N.NOTE_TEXT_MAX]
+        rec["files"] = names
+        return rec
+
+    def scan_notes(self, start, end, cache, folder):
+        """Notes received in [start, end) in `folder` and its subfolders.
+        Updates `cache` (EntryID -> record); returns the IDs seen."""
+        seen = set()
+        for f in self.folder_tree(folder):
+            self.progress(message=f"Reading meeting notes — {getattr(f, 'Name', '')}")
+            try:
+                items = f.Items
+                items.Sort("[ReceivedTime]", True)
+                item = items.GetFirst()
+            except Exception:
+                continue
+            walked = 0
+            while item is not None and walked < MAX_WALK:
+                walked += 1
+                try:
+                    when = item.ReceivedTime
+                    when_dt = _naive(when)
+                    if when_dt < start:
+                        break
+                    if when_dt < end and item.Class == OL_CLASS_MAIL:
+                        eid = item.EntryID
+                        lm = _iso(item.LastModificationTime)
+                        hit = cache.get(eid)
+                        if hit is None or hit.get("lm") != lm or hit.get("v") != NOTE_EXTRACT_VERSION:
+                            hit = self._extract_note(item, when)
+                            hit["lm"] = lm
+                            cache[eid] = hit
+                        seen.add(eid)
+                except Exception:
+                    pass
+                item = items.GetNext()
         return seen
 
     # ---- calendar ----
@@ -1261,20 +1848,33 @@ class DashboardEngine:
         st = self.store
         s_iso, e_iso = start.isoformat(timespec="minutes"), end.isoformat(timespec="minutes")
         try:
+            # Notes for the window's last meetings can arrive the next day, and
+            # this window's first notes may belong to the evening before.
+            n_end = end + dt.timedelta(days=1)
+            n_e_iso = n_end.isoformat(timespec="minutes")
+            c_start = start - dt.timedelta(days=1)
+            c_iso = c_start.isoformat(timespec="minutes")
             reader = self.reader_factory(progress=lambda **kw: self._set(**kw))
             reader.connect()
             try:
                 me = reader.me()
                 settings = st.settings()
+                folder_name = settings["notes_folder"]
+                nfolder = reader.find_folder(folder_name) if folder_name else None
+                exclude = ({getattr(f, "EntryID", None) for f in reader.folder_tree(nfolder)}
+                           if nfolder is not None else set())
                 with st.lock:
                     mails, meets = dict(st.cache["mails"]), dict(st.cache["meetings"])
+                    notes = dict(st.cache["notes"])
                 if force:
                     # Re-extract everything in the window; keep the rest of the cache.
                     mails = {k: v for k, v in mails.items() if not (s_iso <= v["time"] < e_iso)}
-                    meets = {k: v for k, v in meets.items() if not (s_iso <= v["time"] < e_iso)}
+                    meets = {k: v for k, v in meets.items() if not (c_iso <= v["time"] < e_iso)}
+                    notes = {k: v for k, v in notes.items() if not (s_iso <= v["time"] < n_e_iso)}
                 seen_m = reader.scan_mail(start, end, mails,
-                                          settings["include_inbox_subfolders"])
-                seen_c = reader.scan_calendar(start, end, meets)
+                                          settings["include_inbox_subfolders"], exclude)
+                seen_c = reader.scan_calendar(c_start, end, meets)
+                seen_n = reader.scan_notes(start, n_end, notes, nfolder) if nfolder is not None else None
             finally:
                 reader.close()
 
@@ -1283,9 +1883,14 @@ class DashboardEngine:
             mails = {k: v for k, v in mails.items()
                      if v["time"] >= cutoff and (k in seen_m or not (s_iso <= v["time"] < e_iso))}
             meets = {k: v for k, v in meets.items()
-                     if v["time"] >= cutoff and (k in seen_c or not (s_iso <= v["time"] < e_iso))}
+                     if v["time"] >= cutoff and (k in seen_c or not (c_iso <= v["time"] < e_iso))}
+            if seen_n is not None:
+                notes = {k: v for k, v in notes.items()
+                         if v["time"] >= cutoff and (k in seen_n or not (s_iso <= v["time"] < n_e_iso))}
             with st.lock:
                 st.cache["mails"], st.cache["meetings"] = mails, meets
+                st.cache["notes"] = notes
+                st.cache["notes_folder"] = {"name": folder_name, "found": nfolder is not None}
                 if me.get("emails") or me.get("name"):
                     st.cache["me"] = me
                 st.cache["scans"] = (st.cache["scans"] + [{
@@ -1293,20 +1898,104 @@ class DashboardEngine:
                     "at": dt.datetime.now().isoformat(timespec="seconds")}])[-60:]
                 st.save_cache()
 
+            warn = self._extract_notes(start, n_end, force)
             self._classify_window(start, end, force)
-            self._set(state="done", message="", done=None, total=None,
+            if folder_name and nfolder is None:
+                warn = (f"Meeting notes folder “{folder_name}” wasn't found under your "
+                        "Inbox — check dashboard Settings")
+            self._set(state="done", message=warn, done=None, total=None,
                       finished=dt.datetime.now().isoformat(timespec="seconds"))
         except Exception as e:
             self._set(state="error", message=str(e))
 
+    def _known_names(self, settings, me):
+        """Names a heuristic note parser can trust as action-item owners."""
+        return [me.get("name", "")] + [p["name"] for p in settings["tracked_people"]]
+
+    def _extract_notes(self, start, end, force=False):
+        """Read new/changed notes received in [start, end) with the model
+        (keyword parsing without it). Returns a warning message or ''."""
+        st = self.store
+        s_iso, e_iso = start.isoformat(timespec="minutes"), end.isoformat(timespec="minutes")
+        use_ai = bool(self.chat_fn) and self.ai_ready()
+        with st.lock:
+            me = dict(st.cache.get("me") or {})
+            todo = [k for k, v in st.cache["notes"].items()
+                    if s_iso <= v["time"] < e_iso and (
+                        force or v.get("ext_v") != NOTE_EXT_VERSION
+                        or (use_ai and v.get("ext_src") != "llm"))]
+        if not todo:
+            return ""
+        known = self._known_names(st.settings(), me)
+        me_name = display_name(me.get("name", ""))
+        failed = 0
+        for n, key in enumerate(todo, 1):
+            with st.lock:
+                note = dict(st.cache["notes"].get(key) or {})
+            if not note:
+                continue
+            ext, src = None, "heuristic"
+            if use_ai:
+                self._set(message=f"Reading meeting notes with the local model — {n}/{len(todo)}",
+                          done=n - 1, total=len(todo))
+                try:
+                    with self.ai_lock:
+                        out = self.chat_fn(note_messages(note, me_name), NOTE_SCHEMA)
+                    ext, src = normalize_note(out, note), "llm"
+                except Exception:
+                    failed += 1
+            if ext is None:
+                ext = heuristic_note(note, known)
+            with st.lock:
+                rec = st.cache["notes"].get(key)
+                if rec is not None:
+                    rec.update(ext=ext, ext_src=src, ext_v=NOTE_EXT_VERSION)
+                st.save_cache()               # model calls are slow: keep progress
+        if failed:
+            return f"{failed} meeting note(s) couldn't be read by the model — keyword parsing used"
+        return ""
+
+    def _company_names(self, mails, meets, settings, me, aliases, ai_names):
+        """Known companies (key -> display name) for resolving names in notes."""
+        who = People(settings, me)
+        keys = set(aliases) | set(ai_names)
+        for m in mails:
+            for p in [m.get("from") or {}] + m.get("to", []) + m.get("cc", []):
+                kind, ek = who.classify(p)
+                if kind == "external":
+                    keys.add(ek[5:])
+        for mt in meets:
+            for p in _attendee_people(mt):
+                kind, ek = who.classify(p)
+                if kind == "external":
+                    keys.add(ek[5:])
+        return {k: aliases.get(k) or ai_names.get(k) or derived_company_name(k) for k in keys}
+
     def _window_items(self, start, end):
         st = self.store
         s_iso, e_iso = start.isoformat(timespec="minutes"), end.isoformat(timespec="minutes")
+        ctx = (start - dt.timedelta(days=1)).isoformat(timespec="minutes")
+        n_end = (end + dt.timedelta(days=1)).isoformat(timespec="minutes")
+        settings = st.settings()
         with st.lock:
             mails = [dict(v, eid=k) for k, v in st.cache["mails"].items() if s_iso <= v["time"] < e_iso]
-            meets = [v for v in st.cache["meetings"].values() if s_iso <= v["time"] < e_iso]
+            # The day before is included only so this morning's notes can be
+            # linked to last night's meeting instead of becoming a new one.
+            meets = [v for v in st.cache["meetings"].values() if ctx <= v["time"] < e_iso]
+            notes = [dict(v, eid=k, id=_hash(v.get("msgid") or k))
+                     for k, v in st.cache["notes"].items() if s_iso <= v["time"] < n_end]
             me = dict(st.cache.get("me") or {})
-        return build_interactions(mails, meets, st.settings(), me, now=self.now())
+            aliases, ai_names = dict(st.data["aliases"]), dict(st.cache["names"])
+        if not settings["notes_folder"]:
+            notes = []
+        known = self._known_names(settings, me)
+        for n in notes:
+            if not n.get("ext"):            # not read yet: parse it on the fly
+                n["ext"], n["ext_src"] = heuristic_note(n, known), "heuristic"
+        resolve = make_org_resolver(self._company_names(mails, meets, settings, me, aliases, ai_names),
+                                    settings["internal_domains"])
+        return build_interactions(mails, meets, settings, me, now=self.now(), notes=notes,
+                                  window=(s_iso, e_iso), resolve_org=resolve)
 
     def _classify_window(self, start, end, force=False):
         st = self.store
@@ -1318,6 +2007,8 @@ class DashboardEngine:
             # Unassigned-only threads aren't worth a model call.
             if not it["_tents"] or it["ckey"] in queued:
                 continue
+            if (it.get("notes") or {}).get("src") == "llm":
+                continue        # the model already categorized it from its notes
             c = st.cache["classes"].get(it["ckey"])
             stale = c is None or c.get("cv") != CLASS_VERSION
             if force or stale or (use_ai and c.get("src") != "llm"):
@@ -1414,6 +2105,15 @@ class DashboardEngine:
                 it["auto_hidden"] = False
                 it["summary"] = ""
                 it["src"] = "pending" if it["_tents"] else "heuristic"
+            nt = it.get("notes")
+            if nt:
+                # Meeting notes describe a meeting better than its invite.
+                if nt.get("src") == "llm":
+                    it["category"] = normalize_category(nt.get("type"))
+                    it["auto_hidden"] = False
+                    it["src"] = "notes"
+                if nt.get("summary"):
+                    it["summary"] = nt["summary"]
             it.pop("_input", None)
             it.pop("_tents", None)
             for k in it["entities"]:
@@ -1445,19 +2145,58 @@ class DashboardEngine:
 
         ids = {it["id"] for it in out_items}
         covered = [s for s in scans if s["start"] <= start_iso and s["end"] >= end_iso]
+        settings = st.settings()
+        with st.lock:
+            nf = dict(st.cache.get("notes_folder") or {})
+        with_notes = [it for it in out_items if it.get("notes")]
+        notes_info = {
+            "folder": settings["notes_folder"],
+            "found": nf.get("found") if nf.get("name") == settings["notes_folder"] else None,
+            "linked": sum(1 for it in with_notes if not it.get("from_notes")),
+            "standalone": sum(1 for it in with_notes if it.get("from_notes")),
+            "keyword": sum(1 for it in with_notes if it["notes"].get("src") != "llm"),
+        }
         return {
             "start": start_iso, "end": end_iso,
             "items": out_items,
             "manual": manual,
             "overrides": {k: v for k, v in overrides.items() if k in ids},
             "companies": companies,
-            "settings": st.settings(),
+            "settings": settings,
+            "notes_info": notes_info,
             "me": me,
             "scanned_at": covered[-1]["at"] if covered else None,
             "ai_ready": bool(self.chat_fn) and self.ai_ready(),
             "categories": CATEGORIES,
             "category_labels": CATEGORY_LABELS,
         }
+
+    # ---- meeting notes for one day, for the Log entry ingest ----
+    def notes_for_day(self, day_iso):
+        """Scan Outlook for the day and return its meetings that have notes
+        (dashboard edits applied; hidden ones left out)."""
+        if not self.store.settings()["notes_folder"]:
+            return []
+        self.scan_blocking(day_iso, day_iso)
+        data = self.get_data(day_iso, day_iso)
+        out = []
+        for e in effective_items(data):
+            nt = e.get("notes")
+            if not nt or e["hidden"]:
+                continue
+            names = []
+            for k in e["entities"]:
+                if k.startswith("cust:"):
+                    names.append((data["companies"].get(k[5:]) or {}).get("name") or derived_company_name(k[5:]))
+                elif k.startswith("int:"):
+                    names += [display_name(n) for n in e["people"].get(k, [])] if k == OTHER_INTERNAL else [k[4:]]
+            out.append({"time": e.get("time", ""), "title": e["subject"],
+                        "summary": e.get("summary") or nt.get("summary", ""),
+                        "outcome": nt.get("outcome", ""),
+                        "action_items": nt.get("action_items", [])[:6],
+                        "with": ", ".join(dict.fromkeys(names))[:200],
+                        "type": CATEGORY_LABELS.get(e["category"], "Other")})
+        return out
 
     # ---- booked meetings, for the status report's planning sections ----
     def planned(self, start_iso, end_iso):

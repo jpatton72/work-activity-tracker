@@ -900,13 +900,13 @@
   <!-- IMPORT -->
   <div id="tab-import" class="panel">
     <p class="import-intro">
-      Pull your sent mail straight from Outlook for a chosen day, or load a CSV (the script's
+      Pull your sent mail and meeting notes straight from Outlook for a chosen day, or load a CSV (the script's
       <code>proposed-DATE.csv</code> or a previous export). Either way, every row is shown for
       review and <b>nothing is saved until you import</b> — rows that already exist are flagged as
       duplicates and unchecked automatically.
     </p>
     <div class="run-panel">
-      <label>Pull sent mail from Outlook</label>
+      <label>Pull sent mail and meeting notes from Outlook</label>
       <div class="run-row">
         <input type="date" id="run-date">
         <button class="btn btn-primary" id="run-btn" onclick="runIngest()">Run ingest</button>
@@ -1466,15 +1466,22 @@ async function runIngest() {
     if (data.error) throw new Error(data.error);
 
     const ec = data.emailCount || 0;
+    const nc = data.noteCount || 0;
     const rc = (data.records || []).length;
     loadServerRecords(date, data.records || []);
     status.className = 'run-status';
-    if (ec === 0) {
-      status.textContent = `No sent emails found for ${date}.`;
+    const pulled = [ec ? `${ec} email${ec === 1 ? '' : 's'}` : '',
+                    nc ? `${nc} meeting note${nc === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
+    if (!ec && !nc) {
+      status.textContent = `No sent emails or meeting notes found for ${date}.`;
     } else if (rc === 0) {
-      status.textContent = `Pulled ${ec} email${ec === 1 ? '' : 's'} — none matched an activity type.`;
+      status.textContent = `Pulled ${pulled} — none matched an activity type.`;
     } else {
-      status.textContent = `Pulled ${ec} email${ec === 1 ? '' : 's'} → ${rc} proposed record${rc === 1 ? '' : 's'}. Review below.`;
+      status.textContent = `Pulled ${pulled} → ${rc} proposed record${rc === 1 ? '' : 's'}. Review below.`;
+    }
+    if (data.notesError) {
+      status.className = 'run-status warn';
+      status.textContent += ` (Meeting notes couldn't be read: ${data.notesError})`;
     }
   } catch (e) {
     status.className = 'run-status warn';
@@ -2006,6 +2013,14 @@ function dashStatusLine() {
   if (pending) parts.push(`${pending} waiting to be categorized`);
   if (!d.ai_ready && (pending || kw)) parts.push('local model not ready — keyword-based categories until the next refresh');
   else if (kw) parts.push(`${kw} categorized by keywords (refresh to retry the model)`);
+  const ni = d.notes_info || {};
+  if (ni.folder && ni.found === false) {
+    parts.push(`meeting notes folder “${ni.folder}” not found`);
+  } else if (ni.linked || ni.standalone) {
+    const n = ni.linked + ni.standalone;
+    parts.push(`${n} meeting${n === 1 ? '' : 's'} with notes` +
+      (ni.standalone ? ` (${ni.standalone} not on your calendar)` : ''));
+  }
   return parts.join(' · ');
 }
 
@@ -2348,6 +2363,9 @@ function kindText(it) {
     return (it.dir === 'sent' ? 'Sent email' : 'Received email') +
       (it.thread > 1 ? ` · thread of ${it.thread}` : '');
   }
+  if (it.kind === 'meeting' && it.from_notes) {
+    return 'Meeting from notes · not on calendar' + (it.attendees > 1 ? ` · ${it.attendees} people` : '');
+  }
   if (it.kind === 'meeting') return `Meeting · ${it.minutes} min · ${it.attendees} people`;
   if (it.kind === 'adjustment') return 'Count adjustment';
   return 'Added manually';
@@ -2371,6 +2389,16 @@ function drillRowHTML(it, b) {
   const meta = [];
   if (it.auto && it.summary) meta.push(`<b>${esc(it.subject)}</b>`);
   if (it.detail) meta.push(`“${esc(it.detail)}”`);
+  const nt = it.notes;
+  if (nt) {
+    if (nt.outcome) meta.push('Outcome: ' + esc(nt.outcome));
+    const acts = nt.action_items || [];
+    if (acts.length) {
+      meta.push('Action items: ' + acts.slice(0, 3).map(a => esc((a.owner ? a.owner + ': ' : '') + a.task +
+        (a.due ? ` (due ${fmtDay(a.due, { month: 'numeric', day: 'numeric' })})` : ''))).join('; ') +
+        (acts.length > 3 ? ` +${acts.length - 3} more` : ''));
+    }
+  }
   if (people.length) meta.push(esc(people.slice(0, 6).join(', ') + (people.length > 6 ? ` +${people.length - 6}` : '')));
   if (others.length) meta.push('Also counts toward: ' + esc(others.join(', ')));
   if (it.note) meta.push(esc(it.note));
@@ -2378,10 +2406,12 @@ function drillRowHTML(it, b) {
     meta.push('The model judged this not a real interaction (newsletter, notification, etc.)');
   }
 
-  const tag = !it.auto ? '' : it.edited ? '<span class="dd-tag edited">edited</span>'
+  const tag = (!it.auto ? '' : it.edited ? '<span class="dd-tag edited">edited</span>'
+    : it.src === 'notes' ? '<span class="dd-tag" title="Categorized from its AI meeting notes">AI notes</span>'
     : it.src === 'llm' ? '<span class="dd-tag">AI</span>'
     : it.src === 'pending' ? '<span class="dd-tag">AI pending</span>'
-    : '<span class="dd-tag">keywords</span>';
+    : '<span class="dd-tag">keywords</span>')
+    + (it.notes && (it.src !== 'notes' || it.edited) ? '<span class="dd-tag" title="Has AI meeting notes">notes</span>' : '');
   const cats = INTERACTION_CATS.concat(b.key === 't:tasks' || it.category === 'task' ? ['task'] : []);
   const catOpts = cats.map(c =>
     `<option value="${c}"${c === it.category ? ' selected' : ''}>${esc(c === 'task' ? 'Other task' : CAT_LABEL[c])}</option>`).join('');
@@ -2691,6 +2721,7 @@ function readSettingsForm() {
   s.max_meeting_attendees = parseInt(val('set-maxatt'), 10) || 10;
   s.max_companies = parseInt(val('set-maxco'), 10) || 4;
   s.include_inbox_subfolders = document.getElementById('set-subfolders').checked;
+  s.notes_folder = val('set-notes').trim();
   s.tracked_people = [...document.querySelectorAll('.set-person')].map(row => ({
     name: row.querySelector('.sp-name').value.trim(),
     emails: row.querySelector('.sp-emails').value.split(/[\s,;]+/).map(x => x.trim()).filter(Boolean),
@@ -2733,6 +2764,11 @@ function renderDashSettings() {
         <div class="set-hint">More than this (webinars, mass mail) isn't credited per company.</div></div>
     </div>
     <div class="form-row">
+      <label>Meeting notes folder</label>
+      <input type="text" id="set-notes" value="${esc(s.notes_folder || '')}" placeholder="e.g. Meeting Notes">
+      <div class="set-hint">The Inbox subfolder your AI notetaker's emails are filed into (use / for nested folders, e.g. Clients/Notes). Notes describe and categorize the meeting they belong to, add calls that weren't on your calendar, and feed the status report and Log entry ingest. Mail in this folder isn't counted as email. Leave blank to turn off.</div>
+    </div>
+    <div class="form-row">
       <label class="check-row" style="text-transform:none;letter-spacing:0;font-family:inherit">
         <input type="checkbox" id="set-subfolders" ${s.include_inbox_subfolders ? 'checked' : ''}> Include Inbox subfolders</label>
     </div>
@@ -2743,14 +2779,16 @@ function renderDashSettings() {
 }
 
 async function saveDashSettings() {
-  const before = dash.data ? dash.data.settings.include_inbox_subfolders : null;
+  const prev = dash.data ? dash.data.settings : null;
   const s = readSettingsForm();
   s.tracked_people = s.tracked_people.filter(p => p.name);
   const res = await dashApi().dash_save_settings({ settings: s });
   if (!res || res.error) { showToast((res && res.error) || 'Save failed'); return; }
   closeDashSettings();
   showToast('Settings saved');
-  if (before !== null && before !== res.settings.include_inbox_subfolders) {
+  // Reading different folders needs a fresh read of Outlook.
+  if (prev && (prev.include_inbox_subfolders !== res.settings.include_inbox_subfolders ||
+               prev.notes_folder !== res.settings.notes_folder)) {
     dash.scanned.clear();
     dashLoad();
   } else {
@@ -2783,9 +2821,9 @@ const rep = {
 };
 const REP_SECTIONS = {
   recap: { title: "This Week's Recap", hint: 'One row per activity. Untick to leave a row out.' },
-  next:  { title: "Next Week's Scheduled Activities", hint: 'From your calendar. Travel: Y, N or TBD.' },
-  two:   { title: '2 Weeks Out', hint: 'From your calendar.' },
-  risks: { title: 'Risks / Follow-ups', hint: 'Suggestions are left out until you tick them. Due = a date or "none".' },
+  next:  { title: "Next Week's Scheduled Activities", hint: 'From your calendar; follow-ups from meeting notes are unticked. Travel: Y, N or TBD.' },
+  two:   { title: '2 Weeks Out', hint: 'From your calendar; follow-ups from meeting notes are unticked.' },
+  risks: { title: 'Risks / Follow-ups', hint: 'From meeting-note action items and unanswered email — left out until you tick them. Due = a date or "none".' },
 };
 
 function repApi() {
@@ -2860,7 +2898,7 @@ function renderRep() {
     const mon = repMonday();
     body.innerHTML = `<div class="card"><div class="empty" style="padding:26px 0">
       <div class="empty-icon">○</div>No draft for this week yet.<br>
-      <b>Draft with AI</b> reads your mail and calendar for
+      <b>Draft with AI</b> reads your mail, calendar and meeting notes for
       ${esc(fmtDay(mon, { month: 'short', day: 'numeric' }))} – ${esc(fmtDay(addDays(mon, 6), { month: 'short', day: 'numeric' }))}
       and your calendar for the two weeks after, then fills every section for you to review.
       <div class="btn-row" style="justify-content:center">

@@ -7,6 +7,9 @@ requests
 openpyxl
 pillow
 
+# Meeting notes delivered as PDF attachments (optional; .docx/.txt/.vtt need nothing)
+pypdf
+
 # Voice memos (recording + local transcription)
 sounddevice
 numpy

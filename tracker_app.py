@@ -303,6 +303,14 @@ class Api:
             dt.date.fromisoformat(date_str)
         except ValueError:
             return {"error": "Provide a valid date (YYYY-MM-DD)"}
+        # Meeting notes for the day come through the dashboard engine (it reads
+        # and caches the notes folder). Done before taking _INGEST_LOCK: the
+        # engine uses that lock for its own model calls.
+        notes, notes_error = [], ""
+        try:
+            notes = _DASH.notes_for_day(date_str)
+        except Exception as e:
+            notes_error = str(e)
         try:
             with _INGEST_LOCK:
                 if types:
@@ -311,7 +319,12 @@ class Api:
                 target = dt.date.fromisoformat(date_str)
                 sent = ingest.get_sent_items_for_date(target)
                 records = ingest.classify_in_batches(target, sent) if sent else []
-                result = {"date": date_str, "emailCount": len(sent), "records": records}
+                if notes:
+                    records += ingest.classify_notes(target, notes)
+                result = {"date": date_str, "emailCount": len(sent), "noteCount": len(notes),
+                          "records": records}
+                if notes_error:
+                    result["notesError"] = notes_error
             return result
         except Exception as e:
             return {"error": str(e)}

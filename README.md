@@ -5,6 +5,7 @@ A desktop app for logging work activity by category and getting monthly counts �
 ## Features
 
 - **Interaction dashboard** — reads your Inbox (and subfolders), Sent Items, and Calendar for a calendar week or month and charts who you worked with: one stacked bar per customer company, one per person you choose (e.g. your RSMs), one for all other DMP staff, and one for manually entered "Other Tasks". Each bar is split by the status report's Types — **Demo, Design Review, Discovery, Dealer Training, POC, Internal, Other** — categorized by the local model. Hover for counts; click any bar to see every interaction behind it and fix categories, quantities, descriptions, or add items by hand.
+- **AI meeting notes** — if an AI notetaker emails your meeting notes into an Inbox subfolder (default **Meeting Notes**), the app reads them: each note is matched to its calendar meeting and supplies that meeting's category and summary, calls that weren't on your calendar are added from their notes, and action items and follow-ups feed the status report and Log entry ingest.
 - **Fast manual logging** — pick an activity type, jot a note, save.
 - **Monthly summary** — counts per activity type with at-a-glance bars.
 - **Sent-mail ingest** — pull a chosen day's *sent* Outlook mail; a local model proposes activity records you review before saving.
@@ -15,7 +16,7 @@ A desktop app for logging work activity by category and getting monthly counts �
 
 ## Privacy design
 
-- Mail and calendar are read through Outlook's **local object model** (the same mechanism a VBA macro uses) — no AI connector is attached to the mailbox. The dashboard reads received mail and meetings as well as sent mail; only short message excerpts (quoted history stripped) are kept, in a local cache file.
+- Mail, calendar and meeting notes are read through Outlook's **local object model** (the same mechanism a VBA macro uses) — no AI connector is attached to the mailbox. The dashboard reads received mail and meetings as well as sent mail; only short message excerpts (quoted history stripped) are kept, in a local cache file.
 - The language model (Ollama) and the speech-to-text model (faster-whisper) both run **offline on your machine**. Voice audio is processed in memory and never written to disk.
 - Every AI-proposed record goes through a **review step** before it's saved.
 
@@ -62,6 +63,7 @@ Opens by default. Pick **Week** (calendar week, Monday–Sunday) or **Month** (c
 |---|---|---|
 | Email | One per **message** in the period — a 6-message thread is 6 interactions | You sent it, or someone sent it to you with you on the **To** line (not just CC), and it isn't bulk/automated |
 | Meeting | One per occurrence (recurring series expanded) | You didn't decline it and it wasn't canceled; all-day events and attendee-less appointments are skipped |
+| Meeting notes | Not counted on their own — they describe the meeting they belong to. A note that matches no calendar meeting (an ad hoc call) becomes **one meeting** | The note is in the meeting notes folder and is actually notes from a meeting (digests and account mail are ignored) |
 
 **Which bars an interaction counts toward**
 
@@ -85,7 +87,22 @@ Automated senders (`noreply@`, `notifications@`…), mail with newsletter header
 - Customer bars: **Rename / merge** (give two companies the same name to combine them) or **Ignore this company**.
 - All edits are saved immediately to `~/.work-activity-tracker/dashboard.json` and survive refreshes.
 
-**Settings** — tracked people (add an email if someone's Outlook name differs, e.g. "James" vs "Jim"), internal domains (default `dmp.com`), ignored domains/addresses, the meeting-size and companies-per-interaction limits, and whether to include Inbox subfolders.
+**Settings** — tracked people (add an email if someone's Outlook name differs, e.g. "James" vs "Jim"), internal domains (default `dmp.com`), ignored domains/addresses, the meeting-size and companies-per-interaction limits, whether to include Inbox subfolders, and the meeting notes folder.
+
+### Meeting notes (AI notetaker)
+
+Set **Settings → Meeting notes folder** to the Inbox subfolder your notetaker's emails go into (default `Meeting Notes`; found at any depth under the Inbox — use a path like `Clients/Notes` only if the name isn't unique; leave blank to turn it off). On each refresh the app reads that folder for the period (plus one day, since notes for a late meeting arrive the next morning):
+
+1. **Reads each note with the local model** — meeting title, date/time, attendees and their organizations, Type, a one-line summary, the outcome, action items (owner, task, due date) and dated follow-ups. The note's text comes from the email body or a `.docx`, `.txt`, `.md`, `.vtt`/`.srt` or `.pdf` attachment; long transcripts after the summary are dropped. Without the model, headings and bullets ("Summary", "Action items", "- Rob: send quote by 12/5") are parsed instead.
+2. **Matches it to a calendar meeting** — by the start time the note states, the meeting title, and who attended. A note with no usable title goes to the meeting that ended just before it arrived.
+3. **Uses it:**
+   - The meeting's **category and summary come from its notes** (tagged "AI notes" in the drill-down, with the outcome and action items shown).
+   - If the invite only lists DMP people (the customer joined by link), the **organizations named in the notes** become the meeting's customer.
+   - A note that matches no meeting is added as **"Meeting from notes · not on calendar"**, dated when the note arrived.
+   - **Status report:** the recap uses the notes' outcomes; action items become suggested **Risks / Follow-ups** (yours, or "ask" rows for someone else's), and dated follow-ups become suggested **Next Week / 2 Weeks Out** rows — all unticked until you tick them.
+   - **Import → Pull sent mail and meeting notes** also proposes Log entry records from that day's notes.
+
+Mail in the notes folder is never counted as email interactions, and notetaker bots on invites (Fireflies, Otter, Read.ai, Fathom, tl;dv and similar) never count as attendees or customers.
 
 ### Status report
 
@@ -97,11 +114,11 @@ Writes the **FSE Weekly Status Report** for a week (Monday–Sunday; it opens on
 
 | Section | Where it comes from |
 |---|---|
-| This Week's Recap | The week's dashboard interactions (with your edits), meetings, manual items and Log entry notes. The model merges duplicates, skips trivia, and keeps it to about 12 rows. **Dealer / Account** is the organization's actual name (dealer or end user). **Sales contact** is the tracked person on it (your RSMs), otherwise any other DMP person involved. |
+| This Week's Recap | The week's dashboard interactions (with your edits), meetings and their AI meeting notes, manual items and Log entry notes. The model merges duplicates, skips trivia, and keeps it to about 12 rows. **Dealer / Account** is the organization's actual name (dealer or end user). **Sales contact** is the tracked person on it (your RSMs), otherwise any other DMP person involved. |
 | Summary | One sentence written by the model. |
 | Numbers | Calculated by the template's own formulas from the recap rows; the tab shows the same counts live. **SE requests open** is typed by you. |
-| Next Week / 2 Weeks Out | Meetings booked in those weeks. **Travel**: a street address or "City, ST" → Y; Teams/Zoom/Webex → N; anything else → TBD. |
-| Risks / Follow-ups | Suggested from threads waiting on you (unanswered for a day) or on someone else (your question unanswered for two days). **Off until you tick them.** |
+| Next Week / 2 Weeks Out | Meetings booked in those weeks, plus dated follow-ups from meeting notes (unticked). **Travel**: a street address or "City, ST" → Y; Teams/Zoom/Webex → N; anything else → TBD. |
+| Risks / Follow-ups | Suggested from meeting-note action items, and from threads waiting on you (unanswered for a day) or on someone else (your question unanswered for two days). **Off until you tick them.** |
 
 Edit anything — rows can be unticked, deleted or added — and edits save automatically. **Create report** writes `FSEStatusReport_<Name>_Week-<Monday>_v1_<today>.xlsx` into a year subfolder of your save folder (the version number goes up if that week already has a report), then opens it in Excel. Recap rows beyond the template's space are inserted with the same formatting, and everything below shifts down to match.
 
@@ -110,7 +127,7 @@ Without the local model (not installed or still downloading) the draft is built 
 ### Other tabs
 
 - **Log an activity** — *Log entry* tab: choose a type, add a note, save.
-- **Pull sent mail** — *Import* tab: pick a date, click *Run ingest*, review the proposals, import.
+- **Pull sent mail and meeting notes** — *Import* tab: pick a date, click *Run ingest*, review the proposals, import.
 - **Voice memo** — *Import* tab: click *Record voice memo*, talk, click again to stop. The transcript is shown and the proposed records land in the same review list.
 - **Records / types / CSV** — edit anything inline on *Records*; manage categories with *Manage types*; *Export CSV* and the *Import* tab round-trip your data.
 
@@ -119,9 +136,10 @@ Without the local model (not installed or still downloading) the draft is built 
 | File | Purpose |
 |------|---------|
 | `tracker_app.py` | Desktop launcher and Python services (ingest, memo, report, dashboard bridge, Ollama supervisor). Main entry point. |
-| `dashboard.py` | Dashboard engine: reads Inbox/Sent/Calendar, groups and attributes interactions, categorizes them, stores edits. |
+| `dashboard.py` | Dashboard engine: reads Inbox/Sent/Calendar and the meeting notes folder, groups and attributes interactions, links notes to meetings, categorizes them, stores edits. |
+| `meeting_notes.py` | Meeting-note helpers: notetaker detection, text/attachment extraction, title cleanup, keyword parsing of summaries and action items. |
 | `work-activity-tracker.html` | The app UI and all its logic. |
-| `tests/` | Unit tests for `dashboard.py` with a fake Outlook object model (`python -m unittest discover -s tests`) — runs on any OS. |
+| `tests/` | Unit tests for the dashboard, meeting notes and status report with a fake Outlook object model (`python -m unittest discover -s tests`) — runs on any OS. |
 | `sent_activity_ingest.py` | Reads Outlook Sent Items and classifies them with the local model. Also runnable standalone as a CLI. |
 | `status_report.py` | FSE Weekly Status Report: drafts sections with the local model and writes them into the template. |
 | `WorkActivityTracker.spec`, `build.bat` | PyInstaller packaging. |
@@ -148,6 +166,8 @@ Dashboard data lives in `~/.work-activity-tracker/`: `dashboard.json` holds your
 - **A colleague isn't getting their own bar** — add them in dashboard **Settings** (no one is tracked by default). If they still don't appear, their Outlook display name probably differs from what you typed (e.g. "James" vs "Jim"); add their email address too.
 - **Template logo missing from created reports** — install Pillow (`pip install pillow`; it's in requirements.txt and bundled in the packaged app). Without it, openpyxl drops images when it saves.
 - **"Couldn't write the file"** when creating a report — a report with that name is open in Excel. Close it, or create again (a new version number is used).
+- **"Meeting notes folder … wasn't found"** — the name in dashboard **Settings** must match a folder under your Inbox (case doesn't matter; a plain name is found at any depth). If two folders share the name, give the path, e.g. `Clients/Meeting Notes`.
+- **A note is attached to the wrong meeting, or shows up as "not on calendar"** — matching relies on the note's stated time, title and attendees. Use **Move to…**/**Hide** on the item; if your notetaker's subjects are just "Meeting notes", make sure it sends them soon after the meeting ends (that's how title-less notes are matched).
 - **Company names look like "Acmesecurity"** — that's the domain-based fallback before the model suggests a proper name. Click the bar → **Rename / merge** to fix it permanently.
 
 ## License

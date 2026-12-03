@@ -14,8 +14,11 @@ Two halves:
        DMP person on it),
      * Next Week / 2 Weeks Out: booked meetings, with Travel inferred from
        the location (address -> Y, Teams/Zoom -> N, otherwise TBD),
-     * Risks / Follow-ups: suggested from threads waiting on you or on
-       someone else — off by default until you tick them,
+     * Risks / Follow-ups: suggested from meeting-note action items and from
+       threads waiting on you or on someone else — off by default until you
+       tick them,
+     * meeting notes also feed the recap (summary, outcome, action items) and
+       add dated follow-ups they mention to Next Week / 2 Weeks Out (unticked),
      * a one-sentence summary.
    Without the model it still drafts, using keyword rules.
 
@@ -38,12 +41,14 @@ import uuid
 from pathlib import Path
 
 import dashboard as D
+import meeting_notes as N
 
 TYPES = [D.CATEGORY_LABELS[c] for c in D.CATEGORIES]     # report "Type" strings
 TRAVEL = ["Y", "N", "TBD"]
 MAX_RECAP_ROWS = 12
 MAX_CANDIDATES = 60
 MAX_RISK_CANDIDATES = 15
+MAX_NOTE_RISKS = 10
 DRAFTS_KEPT = 30
 
 # Table name in the template -> draft section, and header (prefix match,
@@ -152,20 +157,31 @@ def build_candidates(data, settings, log_entries, week_start, week_end):
                 threads.setdefault(e.get("tid") or e["id"], []).append(e)
             continue
         rsms, others = _people_for(e, tracked)
+        nt = e.get("notes") or {}
+        weight = 20
         if e.get("kind") == "meeting":
             if not e["entities"]:
                 continue
-            kind = f"meeting, {e.get('minutes', 0)} min, {e.get('attendees', 0)} people"
-            text = e.get("summary") or e["subject"]
-            if e.get("summary"):
-                text = f"{e['subject']} — {e['summary']}"
+            if e.get("from_notes"):
+                kind = "meeting (from its AI meeting notes; not on the calendar)"
+            else:
+                kind = (f"meeting, {e.get('minutes', 0)} min, {e.get('attendees', 0)} people"
+                        + (", with AI meeting notes" if nt else ""))
+            text = f"{e['subject']} — {e['summary']}" if e.get("summary") else e["subject"]
+            if nt.get("outcome"):
+                text += f"; outcome: {nt['outcome']}"
+            acts = [(a["owner"] + ": " if a.get("owner") else "") + a["task"]
+                    for a in nt.get("action_items", [])[:3]]
+            if acts:
+                text += "; action items: " + " | ".join(acts)
+            weight = 110 if nt else 100
         else:
             kind = "task" if D.OTHER_TASKS in e["entities"] else "manual entry"
             text = e.get("summary") or ""
         out.append({"kind": kind, "date": e["date"], "accounts": accounts_of(e["entities"]),
                     "rsms": rsms, "others": others,
                     "type": D.CATEGORY_LABELS.get(e["category"], "Other"), "text": text,
-                    "weight": 100 if e.get("kind") == "meeting" else 20, "ids": [e["id"]]})
+                    "outcome": nt.get("outcome", ""), "weight": weight, "ids": [e["id"]]})
 
     for msgs in threads.values():
         msgs.sort(key=lambda m: (m["date"], m.get("time", "")))
@@ -232,7 +248,7 @@ def _candidate_line(c):
     dmp = _join_unique(c["rsms"] + c["others"], 4) or "—"
     acct = ", ".join(c["accounts"]) or "—"
     typ = f" · current type: {c['type']}" if c["type"] else ""
-    return f"[{c['n']}] {when} · {c['kind']} · account: {acct} · DMP: {dmp}{typ} · {c['text'][:260]}"
+    return f"[{c['n']}] {when} · {c['kind']} · account: {acct} · DMP: {dmp}{typ} · {c['text'][:420]}"
 
 
 def recap_messages(candidates, week_start):
@@ -281,8 +297,9 @@ def recap_from_model(out, candidates, week_start, week_end):
         if not account and cands:
             accts = [a for c in cands for a in c["accounts"]]
             account = accts[0] if accts else ""
-        rows.append(_recap_row(cands, date, account, r.get("type"),
-                               str(r.get("outcome") or "").strip()))
+        outcome = str(r.get("outcome") or "").strip() or \
+            next((c["outcome"] for c in cands if c.get("outcome")), "")
+        rows.append(_recap_row(cands, date, account, r.get("type"), outcome))
     rows.sort(key=lambda r: r["date"])
     return rows, str((out or {}).get("summary") or "").strip()
 
@@ -293,7 +310,7 @@ def recap_fallback(candidates):
                      if c["accounts"] or c["rsms"] or c["others"] or c["kind"].startswith("logged")),
                     key=lambda c: -c["weight"])[:MAX_RECAP_ROWS]
     rows = [_recap_row([c], c["date"], c["accounts"][0] if c["accounts"] else "",
-                       c["type"] or "Other", c["text"][:140]) for c in picked]
+                       c["type"] or "Other", c.get("outcome") or c["text"][:140]) for c in picked]
     rows.sort(key=lambda r: r["date"])
     return rows
 
@@ -496,6 +513,70 @@ def risk_rows(cands, model_out=None):
         return rows
     return [{"id": _rid(), "include": False, "raised": c["date"], "item": c["fallback"],
              "owner": c["waiting_on"], "due": "none", "ask": ""} for c in cands]
+
+
+# ---- from meeting notes ----
+def _account_of(e, companies):
+    for k in e["entities"]:
+        if k.startswith("cust:"):
+            return (companies.get(k[5:]) or {}).get("name") or D.derived_company_name(k[5:])
+    return ""
+
+
+def note_risk_rows(data, week_start, week_end, fse_name, my_names):
+    """The week's meeting-note action items as Risks / Follow-ups suggestions
+    (unticked). Your own items are owned by you with no ask; others' items
+    become an ask of that person."""
+    companies = data.get("companies", {})
+    rows = []
+    items = [e for e in D.effective_items(data)
+             if e.get("notes") and not e["hidden"] and week_start <= e["date"] <= week_end]
+    items.sort(key=lambda e: (e["date"], e.get("time", "")), reverse=True)
+    for e in items:
+        acct = _account_of(e, companies)
+        for a in e["notes"].get("action_items", []):
+            owner, task = (a.get("owner") or "").strip(), a["task"]
+            mine = bool(owner) and any(N.same_person(owner, m) for m in my_names if m)
+            rows.append({"id": _rid(), "include": False, "raised": e["date"],
+                         "item": (f"{acct}: {task}" if acct else task)[:160],
+                         "owner": (fse_name or owner) if mine else owner,
+                         "due": a.get("due") or "none",
+                         "ask": "" if mine or not owner else f"{owner}: {task}"[:160]})
+    return rows[:MAX_NOTE_RISKS]
+
+
+def note_followups(data, week_start, week_end):
+    """Dated follow-ups mentioned in the week's meeting notes."""
+    companies = data.get("companies", {})
+    out = []
+    for e in D.effective_items(data):
+        nt = e.get("notes")
+        if not nt or e["hidden"] or not (week_start <= e["date"] <= week_end):
+            continue
+        for f in nt.get("follow_ups", []):
+            if _iso_date(f.get("date")) and f.get("what"):
+                out.append({"date": f["date"], "what": f["what"], "account": _account_of(e, companies),
+                            "subject": e["subject"]})
+    return out
+
+
+def add_followup_rows(rows, followups, start, end):
+    """Append follow-ups dated in [start, end] (unticked) unless the calendar
+    already has that account on that day."""
+    for f in followups:
+        if not (start <= f["date"] <= end):
+            continue
+        dup = any(r["date"] == f["date"] and (not f["account"] or
+                                              r.get("account", "").lower() == f["account"].lower())
+                  for r in rows)
+        if dup:
+            continue
+        rows.append({"id": _rid(), "include": False, "date": f["date"], "activity": f["what"][:120],
+                     "type": D.CATEGORY_LABELS[D.heuristic_category(f["what"])],
+                     "account": f["account"], "notes": f"From meeting notes: {f['subject']}"[:200],
+                     "travel": "TBD"})
+    rows.sort(key=lambda r: r["date"])
+    return rows
 
 
 # ----------------------------------------------------------------------
@@ -869,6 +950,7 @@ class StatusReporter:
 
         # Next week / two weeks out
         self._set(message="Drafting the next two weeks…")
+        followups = note_followups(data, w_start, w_end)
         plans = {}
         for key, offset in (("next", 7), ("two", 14)):
             s = monday + dt.timedelta(days=offset)
@@ -880,7 +962,9 @@ class StatusReporter:
                                   for k in m["entities"] if k.startswith("cust:")]
             meetings.sort(key=lambda m: (m["date"], m.get("time", "")))
             plan_out = self._chat(plan_messages(meetings), PLAN_SCHEMA) if meetings else None
-            plans[key] = plan_rows(meetings, settings, data["companies"], plan_out)
+            plans[key] = add_followup_rows(plan_rows(meetings, settings, data["companies"], plan_out),
+                                           followups, s.isoformat(),
+                                           (s + dt.timedelta(days=6)).isoformat())
 
         # Risks / follow-ups (suggestions, unticked)
         self._set(message="Looking for open follow-ups…")
@@ -893,7 +977,8 @@ class StatusReporter:
         rc = risk_candidates(mails, settings, me, min(now, dt.datetime.combine(sunday, dt.time(23, 59))),
                              rs["fse_name"])
         risk_out = self._chat(risk_messages(rc, rs["fse_name"]), RISK_SCHEMA) if rc else None
-        risks = risk_rows(rc, risk_out)
+        risks = note_risk_rows(data, w_start, w_end, rs["fse_name"], [rs["fse_name"], me.get("name", "")]) \
+            + risk_rows(rc, risk_out)
 
         return {"week": w_start, "summary": summary, "se_requests_open": "",
                 "recap": recap, "next": plans["next"], "two": plans["two"], "risks": risks,
